@@ -19,6 +19,69 @@ snapshots, images, learned references and reports remain historical evidence.
 Future experiments must record their selected source and matching reference;
 changing the default does not transfer earlier plan coverage to this revision.
 
+## Default monitoring and primary Lease experiment
+
+Source basis: in `createPostgresClusterObjects`
+(`internal/controller/cluster_create.go`), an error from
+`createOrPatchDefaultMetrics` returns `nil`. That skips the PodMonitor, the
+FailoverQuorum object and `reconcilePrimaryLease`, and hides the error. The
+instance Role only allows `get` and `update` on the Lease, so nothing else
+creates it. The pinned subject has the Lease (#10627) and the early return, but
+predates #11356 (v1.30.1), which makes the primary wait for the Lease before
+starting PostgreSQL. On the pinned subject the Cluster therefore becomes healthy
+without a Lease; from v1.30.1 it does not start.
+
+`default-metrics-lease` creates namespace `sieve-metrics` (not the operator
+namespace, where the copy is skipped) and a one-instance Cluster `sieve-db`.
+The control run requires a Ready Cluster, the primary Lease and the copied
+`cnpg-default-monitoring` ConfigMap.
+
+The fault run (`SIEVE_CNPG_BLOCK_DEFAULT_MONITORING=1`) first creates a
+ResourceQuota of one ConfigMap, which `kube-root-ca.crt` already uses. It polls a
+server-side dry-run ConfigMap create until the quota rejects it, and checks again
+at the end that the copy is still missing and still rejected. Checks (Kubernetes
+API and operator log only):
+
+- `primary_lease_created`
+- `cluster_ready`
+- `metrics_failure_reported` (an operator error log line or a Warning event on
+  the Cluster that names the failed copy)
+
+The workload also records whether the primary logged `Primary lease not yet
+acquired`. It then deletes the quota and records whether the Cluster, the Lease
+and the ConfigMap recover without other changes. An unready Cluster after
+`--ready-timeout` (600 seconds) is a semantic failure, not a harness timeout.
+
+Results on the pinned subject (Kubernetes v1.36.4, one vanilla run each): the
+control run passed. The quota run confirmed the fault, and the Cluster reported
+`Cluster in healthy state` after about 74 seconds with no Lease, no copied
+ConfigMap and no operator error or event, so `primary_lease_created` and
+`metrics_failure_reported` failed. The primary kept logging `Primary lease not
+yet acquired`. After the quota was removed, neither the Lease nor the ConfigMap
+appeared within 300 seconds, because nothing requeued the healthy Cluster.
+
+The `cloudnative-pg-v1.30.2` profile builds release v1.30.2 (Go 1.27.4,
+client-go v0.37.2) and runs the same workload. It reuses this profile's
+operator Deployment with only the image and Sieve tag changed, and checks the
+v1.30.2 release manifest by SHA256. Results on v1.30.2 (Kubernetes v1.36.4, one
+vanilla run each): the control run passed with the Cluster Ready after about 76
+seconds. In the quota run the Cluster stayed in `Waiting for the instances to
+become active` for the full 600 seconds, with no Lease, no copied ConfigMap and
+no operator error or event, so all three checks failed. The primary logged
+`Primary lease not yet acquired`. After the quota was removed, the Cluster, the
+Lease and the ConfigMap recovered in about 13 seconds.
+
+Upstream report: cloudnative-pg/cloudnative-pg#12094. Outside Sieve, the
+v1.31.0-rc1 release manifest also did not start the Cluster under the same
+quota, and a fixed build that logs the error and continues did.
+
+```sh
+uv run --locked sieve vanilla -c cloudnative-pg -w default-metrics-lease -r IMAGE_NAMESPACE
+SIEVE_CNPG_BLOCK_DEFAULT_MONITORING=1 uv run --locked sieve vanilla -c cloudnative-pg -w default-metrics-lease -r IMAGE_NAMESPACE
+uv run --locked sieve vanilla -c cloudnative-pg-v1.30.2 -w default-metrics-lease -r IMAGE_NAMESPACE
+SIEVE_CNPG_BLOCK_DEFAULT_MONITORING=1 uv run --locked sieve vanilla -c cloudnative-pg-v1.30.2 -w default-metrics-lease -r IMAGE_NAMESPACE
+```
+
 ## Failover quorum configuration experiment
 
 `failover-quorum-update` uses three dedicated Kind workers, one PostgreSQL

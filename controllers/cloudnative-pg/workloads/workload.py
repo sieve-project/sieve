@@ -41,6 +41,10 @@ def main(argv: list[str] | None = None) -> int:
         from rolling import main as rolling_main
 
         return rolling_main(argv)
+    if argv and argv[0] == "default-metrics-lease":
+        from metrics_lease import main as metrics_lease_main
+
+        return metrics_lease_main(argv)
     if argv and argv[0] == "ca-secret-bootstrap":
         from bootstrap import main as bootstrap_main
 
