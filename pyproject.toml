@@ -1,21 +1,78 @@
-[tool.black]
+[project]
+name = "sieve-controller-testing"
+version = "0.1.0"
+description = "Reliability testing for Kubernetes controllers and operators"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "BSD-2-Clause"
+dependencies = [
+    "kubernetes>=37.0.1,<38",
+    "docker>=7.2.0,<8",
+    "PyYAML>=6.0.3,<7",
+    "deepdiff>=9.1.0,<10",
+    "pydantic>=2.14.1,<3",
+]
+
+[project.scripts]
+sieve = "sieve_tool.cli:main"
+
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sieve_tool"]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.19,<2",
+    "pip-audit==2.10.1",
+    "pytest>=9.1.1,<10",
+    "ruff>=0.17.2,<1",
+    "types-pyyaml>=6,<7",
+]
+
+[tool.uv]
+required-version = "==0.13.5"
+# Sieve's Docker/kind orchestration supports Linux and macOS, not Windows.
+constraint-dependencies = ["requests>=2.34.2,<3", "urllib3>=2.8.0,<3"]
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
 line-length = 88
-target-version = ['py36']
-include = '\.pyi?$'
-exclude = '''
-  /(
-      \.eggs         # exclude a few common directories in the
-    | \.git          # root of the project
-    | \.hg
-    | \.mypy_cache
-    | \.tox
-    | \.venv
-    | _build
-    | buck-out
-    | build
-    | dist
-    | fakegopath
-    | log
-    | app
-  )/
-'''
+target-version = "py314"
+extend-exclude = [".cache"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "B", "I", "UP", "SIM", "BLE", "T20", "PLR0915"]
+
+[tool.ruff.lint.pylint]
+max-statements = 80
+
+[tool.ruff.lint.per-file-ignores]
+# Workload scripts report on stdout and stderr, and each scenario keeps its
+# steps and the helpers that close over its evidence in one function.
+"controllers/**" = ["T20", "PLR0915"]
+# Printing results is these modules' job; the rest of the package logs.
+"src/sieve_tool/{cli,console}.py" = ["T20"]
+"src/sieve_tool/reporting/*.py" = ["T20"]
+"src/sieve_tool/workloads/write_catalog.py" = ["T20"]
+# A nested with keeps the expected failure next to the call under test.
+"tests/**" = ["SIM117"]
+
+[tool.ruff.lint.isort]
+known-local-folder = ["support", "write_denial_fakes"]
+
+[tool.ruff.per-file-target-version]
+"controllers/cloudnative-pg/workloads/rolling_client.py" = "py39"
+
+[tool.mypy]
+files = ["src/sieve_tool"]
+strict = true
+follow_imports = "silent"
+plugins = ["pydantic.mypy"]

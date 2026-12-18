@@ -1,0 +1,29 @@
+{
+    "name": "yugabyte-operator",
+    "github_link": "https://github.com/yugabyte/yugabyte-operator.git",
+    "commit": "966ef1978ed5d714119548b2c4343925fe49f882",
+    "kubernetes_version": "v1.18.9",
+    "client_go_version": "v0.17.4",
+    "dockerfile_path": "build/Dockerfile",
+    "controller_image_name": "yugabyte/yugabyte-operator:latest",
+    "test_command": [
+        "python3",
+        "controllers/yugabyte-operator/workloads/workload.py"
+    ],
+    "custom_resource_definitions": [
+        "ybcluster"
+    ],
+    "annotated_reconcile_functions": {
+        "pkg/controller/ybcluster/ybcluster_controller.go": "github.com/yugabyte/yugabyte-operator/pkg/controller/ybcluster.(*ReconcileYBCluster).Reconcile"
+    },
+    "controller_pod_label": "yugabyte-operator",
+    "controller_deployment_file_path": "controllers/yugabyte-operator/deploy/operator.yaml",
+    "apimachinery_version": "v0.17.4",
+    "state_update_summary_checker_mask": {
+        "*": [
+            "pod/default/yb-master-0",
+            "pod/default/yb-master-1",
+            "pod/default/yb-master-2"
+        ]
+    }
+}

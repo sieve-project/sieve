@@ -1,0 +1,64 @@
+{
+    "name": "cloudnative-pg",
+    "github_link": "https://github.com/cloudnative-pg/cloudnative-pg.git",
+    "commit": "96cb6b05aea5f76ddac43d21e0f178e0a8b1b331",
+    "kubernetes_version": "v1.36.4",
+    "client_go_version": "v0.36.2",
+    "dockerfile_path": "Dockerfile",
+    "controller_image_name": "sieve-cloudnative-pg:latest",
+    "test_command": [
+        "python3",
+        "controllers/cloudnative-pg/workloads/workload.py"
+    ],
+    "custom_resource_definitions": [
+        "cluster",
+        "pooler",
+        "backup",
+        "scheduledbackup",
+        "database",
+        "databaserole",
+        "publication",
+        "subscription",
+        "imagecatalog",
+        "clusterimagecatalog",
+        "failoverquorum"
+    ],
+    "annotated_reconcile_functions": {
+        "internal/controller/cluster_controller.go": "github.com/cloudnative-pg/cloudnative-pg/internal/controller.(*ClusterReconciler).Reconcile",
+        "internal/controller/pooler_controller.go": "github.com/cloudnative-pg/cloudnative-pg/internal/controller.(*PoolerReconciler).Reconcile"
+    },
+    "controller_pod_label": "cloudnative-pg",
+    "controller_deployment_file_path": "controllers/cloudnative-pg/deploy/operator.yaml",
+    "container_name": "manager",
+    "test_setting": {
+        "default-metrics-lease": {
+            "num_workers": 0
+        },
+        "default-metrics-lease-blocked": {
+            "num_workers": 0
+        },
+        "ca-secret-bootstrap": {
+            "num_workers": 0
+        },
+        "pooler-replacement-fast-probe": {
+            "num_workers": 0
+        },
+        "pooler-replacement-clients": {
+            "num_workers": 0
+        },
+        "pooler-replacement": {
+            "num_workers": 0
+        },
+        "pooler-finalizer-updates": {
+            "num_workers": 0,
+            "independent_updates": true,
+            "write_trigger": "occurrence"
+        },
+        "rolling-config-update": {
+            "num_workers": 0
+        },
+        "failover-quorum-update": {
+            "num_workers": 3
+        }
+    }
+}

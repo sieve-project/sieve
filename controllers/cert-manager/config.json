@@ -1,0 +1,105 @@
+{
+    "name": "cert-manager",
+    "github_link": "https://github.com/cert-manager/cert-manager.git",
+    "commit": "925c22283de556172d48d96a165dc2fa27f7a6ff",
+    "kubernetes_version": "v1.36.4",
+    "client_go_version": "v0.36.2",
+    "dockerfile_path": "hack/containers/Containerfile.controller",
+    "controller_image_name": "sieve-cert-manager:latest",
+    "test_command": [
+        "python3",
+        "controllers/cert-manager/workloads/workload.py"
+    ],
+    "custom_resource_definitions": [
+        "certificate",
+        "certificaterequest",
+        "issuer",
+        "clusterissuer",
+        "order",
+        "challenge"
+    ],
+    "annotated_reconcile_functions": {
+        "pkg/controller/certificates/trigger/trigger_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/trigger.(*controller).ProcessItem",
+        "pkg/controller/certificates/keymanager/keymanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/keymanager.(*controller).ProcessItem",
+        "pkg/controller/certificates/requestmanager/requestmanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/requestmanager.(*controller).ProcessItem",
+        "pkg/controller/certificates/issuing/issuing_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/issuing.(*controller).ProcessItem",
+        "pkg/controller/certificates/readiness/readiness_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/readiness.(*controller).ProcessItem",
+        "pkg/controller/certificates/revisionmanager/revisionmanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/revisionmanager.(*controller).ProcessItem",
+        "pkg/controller/issuers/controller.go": "github.com/cert-manager/cert-manager/pkg/controller/issuers.(*controller).ProcessItem"
+    },
+    "controller_pod_label": "cert-manager",
+    "controller_deployment_file_path": "controllers/cert-manager/deploy/operator.yaml",
+    "container_name": "cert-manager-controller",
+    "test_setting": {
+        "delete-child": {
+            "num_workers": 0,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        },
+        "drift-child": {
+            "num_workers": 0,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        },
+        "delete-child-miss-issuer-updates": {
+            "num_workers": 0,
+            "independent_updates": true,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        },
+        "delete-child-miss-parent-updates": {
+            "num_workers": 0,
+            "independent_updates": true,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        },
+        "delete-child-miss-child-updates": {
+            "num_workers": 0,
+            "independent_updates": true,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        },
+        "drift-child-miss-issuer-updates": {
+            "num_workers": 0,
+            "independent_updates": true,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        },
+        "drift-child-miss-parent-updates": {
+            "num_workers": 0,
+            "independent_updates": true,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        },
+        "drift-child-miss-child-updates": {
+            "num_workers": 0,
+            "independent_updates": true,
+            "write_trigger": "occurrence",
+            "generated_name_prefixes": [
+                "secret/default/sieve-certificate-*"
+            ]
+        }
+    },
+    "metadata_subject": {
+        "kind": "Certificate",
+        "resource": "certificate",
+        "reconciler": "github.com/cert-manager/cert-manager/pkg/controller/certificates/issuing.(*controller).ProcessItem",
+        "template_path": [
+            "secretTemplate"
+        ]
+    }
+}

@@ -1,201 +1,106 @@
-# A reusable action to test Sieve with a controller. The script expects the
-# following arguments:
-# Inputs:
-# 1. platform-os           (optional)
-# 2. controller-name       (required)
-# 3. github-repo           (required)
-# 5. github-ref            (optional)
-# 4. subdirectory          (optional)
-# 5. workload_name         (required)
-#
-# Secrets:
-# 1. DOCKER_USER           (required)
-# 2. DOCKER_TOKEN          (required)
-#
-# Please see below for a description of each of these arguments and
-# https://github.com/sieve-project/sieve/blob/main/docs/port.md for details
-# about generating the test files.
-#
-# The workflow does the following actions -
-# 1. Build the controller with Sieve instrumentation in "learn" mode
-# 2. Run the controller in "learn" mode with the provided test workload so that
-#    Sieve can generate test plans.
-# 3. Build the controller with Sieve instrumentation in "test" mode
-# 4. Run the controller in "test" mode with the provided test workload and
-#    injected perturbations to identify any bugs in the controller.
-
-name: 'Run Sieve against a controller'
+name: Run Sieve against a controller
 
 on:
   workflow_call:
-    secrets:
-      DOCKER_USER:
-        description: Docker username
-        required: true
-      DOCKER_TOKEN:
-        description: Docker token for logging in
-        required: true
-
     inputs:
-      platform-os:
-        description: 'The GitHub runner OS to be used: ubuntu-latest or macos-latest (optional)'
-        default: 'ubuntu-latest'
-        required: false
-        type: string
-
       controller-name:
-        description: 'Name of the Controller being tested (required)'
+        description: Name of the controller integration
         required: true
         type: string
-
       github-repo:
-        description: 'URL to the GitHub repository hosting test files (required)'
+        description: Repository containing the integration
         required: true
         type: string
-
+      sieve-revision:
+        description: Full commit SHA in sieve-project/sieve to execute
+        required: true
+        type: string
       github-ref:
-        description: 'The branch, tag or SHA to checkout. Defaults to the SHA or reference to the event triggering the workflow (optional)'
-        required: false
-        default: ''
-        type: string
-
-      subdirectory:
-        description: 'Repo subdirectory containing the test files (optional)'
-        required: false
-        type: string
-
-      workload_name:
-        description: 'Name of test workload to run Sieve with'
+        description: Full commit SHA of the integration
         required: true
         type: string
+      subdirectory:
+        description: Directory containing config.json, build/, deploy/, and workloads/
+        required: true
+        type: string
+      workload_name:
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   run-sieve:
-    runs-on: ${{ inputs.platform-os }}
-
+    runs-on: ubuntu-22.04
+    env:
+      KUBECONFIG: /home/runner/.kube/config
+      CONTROLLER: ${{ inputs.controller-name }}
+      WORKLOAD: ${{ inputs.workload_name }}
+      INTEGRATION_DIR: ${{ inputs.subdirectory }}
+      SIEVE_REVISION: ${{ inputs.sieve-revision }}
+      INTEGRATION_REVISION: ${{ inputs.github-ref }}
     steps:
-      - name: Set up environment variables
+      - name: Validate immutable revision inputs
         run: |
-             if [ "$RUNNER_OS" == "Linux" ]; then
-               echo "GOPATH=/home/runner/go" >> "$GITHUB_ENV"
-               echo "KUBECONFIG=/home/runner/.kube/config" >> "$GITHUB_ENV"
-             else
-               echo "GOPATH=/Users/runner/go" >> "$GITHUB_ENV"
-               echo "KUBECONFIG=/Users/runner/.kube/config" >> "$GITHUB_ENV"
-             fi
-
-      - name: Checkout
-        uses: actions/checkout@v3
+          [[ "$SIEVE_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INTEGRATION_REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v6
         with:
           repository: sieve-project/sieve
-          ref: main
-
-      - name: Setup Git
-        run: |
-              git config --global user.name "sieve"
-              git config --global user.email "sieve@sieve.com"
-
-      - name: Setup Python
-        uses: actions/setup-python@v4
+          ref: ${{ inputs.sieve-revision }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
         with:
-          python-version: '3.10'
-
-      - name: Setup Go
-        uses: actions/setup-go@v4
+          repository: ${{ inputs.github-repo }}
+          ref: ${{ inputs.github-ref }}
+          path: .cache/integration
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          go-version: '>=1.19.1'
-
-      - name: Install tools needed (macOS)
-        if: runner.os == 'macos'
-        run: brew install kind helm mage
-
-      - name: Install tools needed (linux)
-        if: runner.os == 'Linux'
-        run: |
-              # Install kind
-              curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.19.0/kind-linux-amd64
-
-              # Install Helm
-              wget https://get.helm.sh/helm-v3.6.0-linux-amd64.tar.gz
-              tar -zxvf helm-v3.6.0-linux-amd64.tar.gz
-              sudo mv linux-amd64/helm /usr/local/bin/helm
-              helm
-
-              # Install mage
-               wget https://github.com/magefile/mage/releases/download/v1.15.0/mage_1.15.0_Linux-64bit.tar.gz
-               tar -zxvf mage_1.15.0_Linux-64bit.tar.gz
-               sudo mv mage /usr/local/bin/mage
-
-      - name: Install Sieve dependencies
-        run: pip3 install -r ./requirements.txt
-
-      - name: Setup Docker (macOS)
-        if: runner.os == 'macos'
-        uses: docker-practice/actions-setup-docker@master
-        timeout-minutes: 12
-
-      - name: Upgrade Docker (Linux)
-        if: runner.os == 'Linux'
-        run: |
-              # Reinstalling docker due to issues w/ preinstalled version in runner
-              sudo apt-get remove docker docker-engine docker.io containerd runc
-              sudo apt-get update
-              sudo apt-get install ca-certificates curl gnupg
-              sudo install -m 0755 -d /etc/apt/keyrings
-              curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-              sudo chmod a+r /etc/apt/keyrings/docker.gpg
-              echo "deb [arch="$(dpkg --print-architecture)" signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu "$(. /etc/os-release && echo "$VERSION_CODENAME")" stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-              sudo apt-get update
-              sudo apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-              sudo docker run hello-world
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@v2
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-go@v6
         with:
-          username: ${{ secrets.DOCKER_USER }}
-          password: ${{ secrets.DOCKER_TOKEN }}
-
-      - name: Run check_env
-        run: python3 check_env.py
-
-      - name: Sieve CI config changes
+          go-version-file: go.work
+          cache-dependency-path: go/*/go.sum
+      - name: Install tools
         run: |
-              tmp=$(mktemp)
-              jq '.workload_command_wait_timeout = 1500' config.json >  "$tmp" && mv "$tmp" config.json
-
-      - name: Download necessary files for running the test
+          go install sigs.k8s.io/kind@v0.33.0
+          go install github.com/magefile/mage@v1.17.2
+          curl -fsSL https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz | tar -xz
+          sudo mv linux-amd64/helm /usr/local/bin/helm
+      - name: Install locked Python environment
+        run: uv sync --locked --no-dev
+      - name: Verify selected revisions
         run: |
-              rm -rf ./examples/* # remove any conflicting files
-              REPO_NAME=$( basename ${{ inputs.github-repo }} .git )
-              GITHUB_REF=${{ inputs.github-ref }}
-              if [ -z "$GITHUB_REF" ]
-              then
-                GITHUB_REF=$GITHUB_SHA
-              fi
-              curDir=`pwd`
-              git clone ${{ inputs.github-repo }} "/tmp/$REPO_NAME/"
-              cd "/tmp/$REPO_NAME/"
-              git checkout $GITHUB_REF
-              cd "$curDir"
-              mv "/tmp/$REPO_NAME/${{ inputs.subdirectory }}/" "examples/${{ inputs.controller-name }}/"
-
-      - name: Download controller image and build in learn mode
-        run: python3 ./build.py -c "examples/${{ inputs.controller-name }}/" -m learn
-
-      - name: Run sieve in learn mode
-        run: python3 sieve.py -c "examples/${{ inputs.controller-name }}/"  -w ${{ inputs.workload_name }} -m learn --build-oracle
-
-      - name: Download controller image and build in test mode
-        run: python3 ./build.py -c "examples/${{ inputs.controller-name }}/" -m test
-
-      - name: Run sieve in test mode
+          uv run --locked --no-dev sieve ci verify-revision --expected "$SIEVE_REVISION" --output runs/ci/sieve-revision.json
+          uv run --locked --no-dev sieve ci verify-revision --checkout .cache/integration --expected "$INTEGRATION_REVISION" --output runs/ci/integration-revision.json
+      - name: Check environment
+        run: uv run --locked --no-dev sieve doctor
+      - name: Configure integration
         run: |
-              learn_results_dir="sieve_learn_results/${{ inputs.controller-name }}/${{ inputs.workload_name }}/learn/"
-              test_classes=("intermediate-state" "unobserved-state" "stale-state")
-              for test_class in ${test_classes[@]}; do
-                test_dir="${learn_results_dir}${test_class}/"
-                if [ -d "$test_dir" ]; then
-                  echo "Test class $test_class"
-                  python3 sieve.py -c "examples/${{ inputs.controller-name }}/" -m test -p "$test_dir" --batch
-                fi
-              done
+          mkdir -p configs
+          printf '%s\n' '{"workload_command_wait_timeout": 1500}' > configs/local.json
+          uv run --locked --no-dev sieve ci install-integration \
+            --checkout .cache/integration --expected "$INTEGRATION_REVISION" \
+            --subdirectory "$INTEGRATION_DIR" --controller "$CONTROLLER"
+      - name: Build learning image
+        run: uv run --locked --no-dev sieve build -c "$CONTROLLER" -m learn
+      - name: Learn baseline and plans
+        run: uv run --locked --no-dev sieve learn -c "$CONTROLLER" -w "$WORKLOAD" --output runs/ci/learn
+      - name: Build testing image
+        run: uv run --locked --no-dev sieve build -c "$CONTROLLER" -m test
+      - name: Run plans
+        run: |
+          for pattern in intermediate-state unobserved-state stale-state; do
+            plans="runs/ci/learn/$CONTROLLER/$WORKLOAD/learn/$pattern"
+            if [ -d "$plans" ] && compgen -G "$plans/*.yaml" > /dev/null; then
+              uv run --locked --no-dev sieve test -c "$CONTROLLER" -p "$plans" --batch --output "runs/ci/test/$pattern"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sieve-results
+          path: runs/
