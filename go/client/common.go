@@ -17,7 +17,8 @@ const LEARN string = "learn"
 const TEST string = "test"
 const UNKNOWN_RECONCILE_FUN = "Unknown"
 
-// TODO(xudong): make DEFAULT_SIEVE_SERVER_ADDR configurable
+// DEFAULT_SIEVE_SERVER_ADDR is the coordinator address used when the learn or
+// test plan has no "sieveServerAddr" key (see loadSieveServerAddr).
 const DEFAULT_SIEVE_SERVER_ADDR string = "kind-control-plane:12345"
 
 const HTTP_GET string = "GET"
@@ -509,7 +510,10 @@ func generateResourceKey(resourceType, namespace, name string) string {
 	return path.Join(resourceType, namespace, name)
 }
 
-// TODO: handle more complex plural cases
+// pluralToSingular only drops the last character of the REST resource name, so
+// irregular plurals come out wrong (for example "ingresses" -> "ingresse").
+// The resulting resource keys are what learned oracles and test plans record,
+// so a smarter conversion would change existing keys and must update both.
 func pluralToSingular(plural string) string {
 	if len(plural) == 0 {
 		return plural

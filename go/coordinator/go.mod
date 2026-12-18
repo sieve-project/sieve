@@ -1,4 +1,4 @@
-module sieve-server
+module github.com/sieve-project/sieve/go/coordinator
 
 go 1.27.0
 

@@ -1,21 +1,31 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"log"
 	"os"
 	"path"
 )
 
+// verbose enables per-file progress lines; set with -v.
+var verbose bool
+
+func progress(file string) {
+	if verbose {
+		fmt.Printf("instrumenting %s\n", file)
+	}
+}
+
 func instrumentKubernetesForTest(k8s_filepath string) {
 	watchCacheGoFile := path.Join(k8s_filepath, "staging", "src", "k8s.io", "apiserver", "pkg", "storage", "cacher", "watch_cache.go")
-	fmt.Printf("instrumenting %s\n", watchCacheGoFile)
+	progress(watchCacheGoFile)
 	instrumentWatchCacheGoForAll(watchCacheGoFile, watchCacheGoFile, "Test", true, true)
 }
 
 func instrumentKubernetesForLearn(k8s_filepath string) {
 	watchCacheGoFile := path.Join(k8s_filepath, "staging", "src", "k8s.io", "apiserver", "pkg", "storage", "cacher", "watch_cache.go")
-	fmt.Printf("instrumenting %s\n", watchCacheGoFile)
+	progress(watchCacheGoFile)
 	instrumentWatchCacheGoForAll(watchCacheGoFile, watchCacheGoFile, "Learn", true, false)
 }
 
@@ -26,15 +36,15 @@ func instrumentControllerForLearn(config InstrumentationConfig) {
 	apis := config.APIs
 
 	sharedInformerGoFile := path.Join(clientGoPath, "tools", "cache", "shared_informer.go")
-	fmt.Printf("instrumenting %s\n", sharedInformerGoFile)
+	progress(sharedInformerGoFile)
 	instrumentSharedInformerGoForAll(sharedInformerGoFile, sharedInformerGoFile, "Learn")
 
 	requestGoFile := path.Join(clientGoPath, "rest", "request.go")
-	fmt.Printf("instrumenting %s\n", requestGoFile)
+	progress(requestGoFile)
 	instrumentRequestGoForAll(requestGoFile, requestGoFile, "Learn")
 
 	storeGoFile := path.Join(clientGoPath, "tools", "cache", "store.go")
-	fmt.Printf("instrumenting %s\n", storeGoFile)
+	progress(storeGoFile)
 	instrumentStoreGoForAll(storeGoFile, storeGoFile, "Learn")
 
 	for filePath, stackFrame := range reconcileFunctions {
@@ -43,7 +53,7 @@ func instrumentControllerForLearn(config InstrumentationConfig) {
 		if err != nil {
 			panic(err)
 		}
-		fmt.Printf("instrumenting %s\n", source_file_to_instrument)
+		progress(source_file_to_instrument)
 		instrumentAnnotatedReconcile(source_file_to_instrument, source_file_to_instrument, pkg, funName, recvType, stackFrame, "Learn")
 	}
 
@@ -51,7 +61,7 @@ func instrumentControllerForLearn(config InstrumentationConfig) {
 		module, filePath, pkg, funName, recvType := api_to_instrument.Module, api_to_instrument.FilePath, api_to_instrument.Package, api_to_instrument.Function, api_to_instrument.ReceiverType
 		customizedImportMap := api_to_instrument.ImportMap
 		source_file_to_instrument := path.Join(applicationFilePath, "sieve-dependency", "src", module, filePath)
-		fmt.Printf("instrumenting %s\n", source_file_to_instrument)
+		progress(source_file_to_instrument)
 		instrumentAnnotatedAPI(source_file_to_instrument, source_file_to_instrument, module, filePath, pkg, funName, recvType, "Learn", customizedImportMap, true)
 	}
 }
@@ -62,15 +72,15 @@ func instrumentControllerForTest(config InstrumentationConfig) {
 	apis := config.APIs
 
 	requestGoFile := path.Join(clientGoPath, "rest", "request.go")
-	fmt.Printf("instrumenting %s\n", requestGoFile)
+	progress(requestGoFile)
 	instrumentRequestGoForAll(requestGoFile, requestGoFile, "Test")
 
 	sharedInformerGoFile := path.Join(clientGoPath, "tools", "cache", "shared_informer.go")
-	fmt.Printf("instrumenting %s\n", sharedInformerGoFile)
+	progress(sharedInformerGoFile)
 	instrumentSharedInformerGoForAll(sharedInformerGoFile, sharedInformerGoFile, "Test")
 
 	storeGoFile := path.Join(clientGoPath, "tools", "cache", "store.go")
-	fmt.Printf("instrumenting %s\n", storeGoFile)
+	progress(storeGoFile)
 	instrumentStoreGoForAll(storeGoFile, storeGoFile, "Test")
 	for filePath, stackFrame := range config.ReconcileFunctions {
 		source := path.Join(applicationFilePath, filePath)
@@ -85,16 +95,23 @@ func instrumentControllerForTest(config InstrumentationConfig) {
 		module, filePath, pkg, funName, recvType := api_to_instrument.Module, api_to_instrument.FilePath, api_to_instrument.Package, api_to_instrument.Function, api_to_instrument.ReceiverType
 		customizedImportMap := api_to_instrument.ImportMap
 		source_file_to_instrument := path.Join(applicationFilePath, "sieve-dependency", "src", module, filePath)
-		fmt.Printf("instrumenting %s\n", source_file_to_instrument)
+		progress(source_file_to_instrument)
 		instrumentAnnotatedAPI(source_file_to_instrument, source_file_to_instrument, module, filePath, pkg, funName, recvType, "Test", customizedImportMap, true)
 	}
 }
 
 func main() {
-	if len(os.Args) != 2 {
-		log.Fatal("usage: sieve-instrumenter config.json")
+	flags := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+	flags.BoolVar(&verbose, "v", false, "print each file as it is instrumented")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "usage: sieve-instrumenter [-v] config.json")
+		flags.PrintDefaults()
 	}
-	config, err := readConfig(os.Args[1])
+	flags.Parse(os.Args[1:])
+	if flags.NArg() != 1 {
+		log.Fatal("usage: sieve-instrumenter [-v] config.json")
+	}
+	config, err := readConfig(flags.Arg(0))
 	if err != nil {
 		log.Fatal(err)
 	}

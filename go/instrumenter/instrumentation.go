@@ -412,7 +412,10 @@ func instrumentWatchCacheGoForAll(ifilepath, ofilepath, mode string, instrumentB
 	funNameBefore := "Notify" + mode + "BeforeAPIServerRecv"
 	funNameAfter := "Notify" + mode + "AfterAPIServerRecv"
 
-	// TODO: do not hardcode the instrumentationIndex
+	// Index 5 of watchCache.processEvent is past the statement that assigns
+	// key in the apiserver versions checked so far (v0.36.6 and v0.37.1);
+	// testdata/watch mirrors that shape. If a Kubernetes upgrade reorders
+	// processEvent, anchor the hooks on the key assignment instead.
 	instrumentationIndex := 5
 
 	_, funcDecl := findFuncDecl(f, "processEvent", "*watchCache")

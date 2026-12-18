@@ -424,7 +424,9 @@ func NotifyTestBeforeRestCall(verb string, pathPrefix string, subpath string, na
 		log.Println("Unknown operation")
 		return -1
 	} else if controllerOperationType == GET || controllerOperationType == LIST {
-		// TODO: support read operations
+		// Controller reads are observed through the informer cache hooks
+		// (NotifyTestBeforeCacheGet/List). Live GET/LIST calls that bypass
+		// the cache are not reported to the coordinator.
 		log.Println("Get and List not supported in NotifyTestBeforeRestCall yet")
 		return 1
 	} else {

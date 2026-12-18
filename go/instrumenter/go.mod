@@ -1,4 +1,4 @@
-module instrumentation
+module github.com/sieve-project/sieve/go/instrumenter
 
 go 1.27.0
 
