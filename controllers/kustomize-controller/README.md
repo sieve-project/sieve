@@ -36,15 +36,6 @@ The test-image control uses the same image and workload with `actions: null`.
 Qualification must establish callback coverage and ordering from fresh learning
 traces before executing that plan.
 
-The Nov. 2 campaign and its failures remain sealed in
-`docs/rfe/managed-child-repair/kustomize-prune-reliability-20261102.md`.
-The Nov. 3 completion fixed annotated-call analysis and passed five fresh native
-workloads: vanilla, two learning executions, the matched test-image control and
-one physically verified controller restart. Inventory retention, natural retry,
-and both policy controls passed with zero raw alarms. See
-`docs/rfe/managed-child-repair/kustomize-prune-completion-20261103.md` for the
-placement proof, preserved evidence, budget accounting and scope limits.
-
 Build and workload entry points are the public Sieve CLI:
 
 ```sh
@@ -86,8 +77,3 @@ semantic check. Independent review checks the native logs and raw API samples,
 including resource UIDs, acknowledged revisions, policy exclusions, and deletion
 timestamps. Samples are separate API reads and may capture a normal retry in
 progress, so phase qualification uses the full observation sequence.
-
-The Nov. 3 partial-application campaign has a four-execution cap, including
-failures, and zero scheduling faults. See
-`docs/rfe/managed-child-repair/kustomize-partial-application-20261103.md` for
-results, failed-attempt accounting, source history and sealed evidence.

@@ -95,9 +95,6 @@ the replacement controller process had started and synced its caches. This
 shows that the stale state is held in Kubernetes objects and is not only in the
 controller process.
 
-The full validation report is in
-`docs/rfe/managed-child-repair/prometheus-owner-handoff-20261106.md`.
-
 A follow-up campaign reproduced the same behavior on upstream main commit
 `854d33a40caad1dd773f73deb55726732803bcb8`, which reports Prometheus Operator
 0.95.1. The matched control passed, and the rejected deletion case again left
@@ -131,5 +128,4 @@ the finalizer was removed.
 
 The controller log showed the `object deletion in progress` path. The status
 reporter skips a terminating StatefulSet, and an empty list of shard statuses
-is combined into `Available=True`. The full report is in
-`docs/rfe/managed-child-repair/prometheus-terminating-statefulset-status-20261108.md`.
+is combined into `Available=True`.

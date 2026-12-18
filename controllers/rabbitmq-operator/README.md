@@ -31,5 +31,3 @@ configure this interval with `--settle-seconds SECONDS`.
 Start with a no-fault run. Only a converged workload is eligible for two learned
 baselines and fault testing. Use fresh result and oracle directories; report
 unreachable schedules or incomplete injections separately from operator failures.
-See the [milestone plan](../../docs/rfe/managed-child-repair/doc.md) for the
-evaluation contract.

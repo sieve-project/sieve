@@ -95,18 +95,6 @@ holds/releases or distinct controller pod UIDs and Ready replacements. A
 generated schedule is not evidence that its trigger was reached. Zero plans in
 a fault family remain a coverage limitation.
 
-The [VM validation report](../../docs/rfe/managed-child-repair/external-secrets-sieve-validation.md)
-records the generated-plan results, source/image provenance and incomplete
-schedule limitations for this pin.
-
-The [independent-update validation report](../../docs/rfe/managed-child-repair/external-secrets-independent-updates-validation.md)
-records eight generated and verified missed-state plans, returned-read evidence
-and the limits of the replacement workloads.
-
-The [restart validation report](../../docs/rfe/managed-child-repair/external-secrets-restart-validation.md)
-records the remaining 26 original restart plans: all had verified pod deletion,
-a Ready replacement and successful workload convergence, with zero raw alarms.
-
 ## Bounded sequence workload
 
 `bounded-sequences` uses the shared bounded history generator and semantic monitors.
@@ -151,6 +139,4 @@ The `metadata-{labels,annotations}-{settled,overlap}` workloads exercise managed
 Secret template entry add/change/remove, check cleanup, and compare with a fresh
 parent declaring the same final state. They preserve ten workers and retain raw
 accepted inputs, snapshots and command journals. Overlap requires independent
-invocation/delivery trace proof; update timing alone is insufficient. See the
-[shared workload and verifier guide](../../docs/rfe/managed-child-repair/metadata-histories.md)
-for plan-only preparation, monitors, artifacts and current coverage limits.
+invocation/delivery trace proof; update timing alone is insufficient.

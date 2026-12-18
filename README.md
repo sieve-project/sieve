@@ -66,7 +66,6 @@ For a small controller example, see the [Mittwald Secret Generator integration](
 | `fixtures/` | Historical reproduction plans and reference oracles |
 | `infra/` | Kubernetes storage manifests and optional Ansible provisioning |
 | `tests/` | Harness regression tests |
-| `experiments/` | Experiment notes and retained evidence (raw local data is ignored) |
 | `.cache/` | Downloaded sources, binaries, and cluster setup (ignored) |
 | `runs/` | New results, learned plans, and learned oracles (ignored) |
 
@@ -87,9 +86,9 @@ Local harness overrides belong in `configs/local.json`; defaults ship with the
 Python package. See the [architecture guide](docs/architecture.md) for module
 boundaries and the execution flow.
 
-External Secrets and cert-manager also provide [bounded metadata lifetime
-histories](docs/rfe/managed-child-repair/metadata-histories.md), with reusable
-cleanup/history-equivalence monitors and independent delivery-overlap evidence.
+External Secrets and cert-manager also provide bounded metadata lifetime
+histories, with reusable cleanup/history-equivalence monitors and independent
+delivery-overlap evidence.
 
 ### Bugs found by Sieve
 Sieve has found 46 bugs in 10 different controllers, which are listed [here](docs/bugs.md). We also provide [steps](docs/reprod.md) to reproduce all the intermediate-state/unobserved-states/stale-state bugs found by Sieve. We would appreciate a lot if you mention Sieve and inform us when you report bugs found by Sieve.

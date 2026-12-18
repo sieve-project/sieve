@@ -39,16 +39,12 @@ Its documented contract describes parent-triggered creation and updates.
 Missing unchanged-parent repair is a credible reconciliation-bug candidate;
 README ambiguity alone does not establish that this behavior is intentional.
 Run these workloads without faults first; do not learn an oracle from a failed
-baseline or change the parent to force repair. See the
-[upstream investigation](../../docs/rfe/managed-child-repair/secret-generator-upstream.md)
-for existing reports, version identities and an independent released-image test.
+baseline or change the parent to force repair.
 
 ## Build and run
 
 Use an amd64 Linux host with Docker, Go, kind, kubectl, and the prerequisites
-from the [porting guide](../../docs/port.md). The validated Python dependencies
-and Docker 29 setup are documented in the
-[experiment notes](../../experiments/secret-generator/README.md).
+from the [porting guide](../../docs/port.md).
 Run these commands from the repository root. The image namespace is a local
 tag prefix; these commands do not push images.
 

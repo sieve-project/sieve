@@ -3,7 +3,7 @@
 ## Current default subject
 
 The default profile now pins `96cb6b05aea5f76ddac43d21e0f178e0a8b1b331`, the
-CA Secret fix verified by the [bounded affected/fixed replay](../../docs/rfe/managed-child-repair/cloudnativepg-ca-cache-replay-validation.md).
+CA Secret fix.
 Builds use that revision's native Go 1.26.4, client-go 0.36.2,
 controller-runtime 0.24.1 and unchanged upstream Dockerfile. Installation uses
 `releases/cnpg-1.30.0-rc1.yaml` from the same exact commit, checked against SHA256
@@ -14,9 +14,7 @@ before learning or testing so instance managers use that same fixed subject.
 
 Pinned commits that are absent from the normal clone are fetched explicitly
 from the configured upstream before checkout. A failed fetch stops the build.
-The original Pooler calibration pair in `benchmark.json`, previous runtime
-snapshots, images, learned references and reports remain historical evidence.
-Future experiments must record their selected source and matching reference;
+Experiments must record their selected source and matching reference;
 changing the default does not transfer earlier plan coverage to this revision.
 
 ## Default monitoring and primary Lease experiment
@@ -219,7 +217,6 @@ The unmodified parent `e819964e03fb638c0acaf13b45a9e862c9e3eadb` can recreate a
 Pooler's Deployment and Service after deletion starts. The unmodified fixed
 revision is `9bb80d2292f5845ac6c2d60dc691b222a5ac4655`. These are a source-level
 bug/fix pair, not claims about newly discovered bugs or complete release equivalence.
-`benchmark.json` freezes the pair and native build dependencies.
 
 The original calibration used native Go 1.27.1, client-go 0.37.0 and
 controller-runtime 0.25.0; these are preserved with its sealed runtime snapshots.

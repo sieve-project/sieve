@@ -30,7 +30,7 @@ retain the release's `cert-manager` namespace. The supported non-default
 ## Workloads
 
 `delete-child` and `drift-child` reuse the existing SelfSigned Issuer/ECDSA
-Certificate repair checks, relocated from `experiments/active-operators`.
+Certificate repair checks.
 Deletion has a UID precondition and requires a new Secret UID. Drift uses a
 UID-tested patch of `tls.crt` and requires valid TLS material to return.
 
@@ -59,13 +59,6 @@ must additionally verify trace observations, every physical injection, accepted
 mutations, unchanged parents, stable TLS repair, CA capture and all raw alarms.
 A generated plan or completed coordinator alone is insufficient. Unreached
 triggers, circular pauses and zero plans remain coverage limitations.
-
-The [VM validation report](../../docs/rfe/managed-child-repair/cert-manager-sieve-validation.md)
-records 49 attempted schedules, 20 verified restarts and zero completed
-missed-state injections, including every raw alarm and the remaining coverage
-limitations. The [injection-fix validation](../../docs/rfe/managed-child-repair/cert-manager-injection-fixes-validation.md)
-records all 15 mapped restart replacements and 14 missed states physically verified,
-with the original failures, diagnostic replays and raw alarms preserved.
 
 ## Replacement schedules for incomplete injections
 
@@ -148,6 +141,4 @@ The `metadata-{labels,annotations}-{settled,overlap}` workloads exercise managed
 Secret template entry add/change/remove, check cleanup, and compare with a fresh
 parent declaring the same final state. They preserve ten workers and retain raw
 accepted inputs, snapshots and command journals. Overlap requires independent
-invocation/delivery trace proof; update timing alone is insufficient. See the
-[shared workload and verifier guide](../../docs/rfe/managed-child-repair/metadata-histories.md)
-for plan-only preparation, monitors, artifacts and current coverage limits.
+invocation/delivery trace proof; update timing alone is insufficient.
