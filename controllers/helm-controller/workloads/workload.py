@@ -17,7 +17,9 @@ from typing import Any, cast
 import yaml
 
 from sieve_tool.process import ProcessError, execution
-from sieve_tool.workloads.child_repair import get, kubectl
+from sieve_tool.workloads import kube
+from sieve_tool.workloads.kube import apply, get, kubectl, patch
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch
 
 RELEASE = "sieve-upgrade"
 SOURCE = "sieve-upgrade-chart"
@@ -135,38 +137,6 @@ spec:
             entry.size = len(body)
             archive.addfile(entry, io.BytesIO(body))
     return gzip.compress(tar_data.getvalue(), mtime=0)
-
-
-def apply(manifest: dict[str, Any]) -> dict[str, Any]:
-    return cast(
-        dict[str, Any],
-        json.loads(kubectl("apply", "-f", "-", "-o", "json", payload=manifest)),
-    )
-
-
-def patch(
-    kind: str,
-    name: str,
-    value: dict[str, Any],
-    *,
-    status: bool = False,
-) -> dict[str, Any]:
-    return cast(
-        dict[str, Any],
-        json.loads(
-            kubectl(
-                "patch",
-                kind,
-                name,
-                "--type=merge",
-                "-p",
-                json.dumps(value),
-                *(["--subresource=status"] if status else []),
-                "-o",
-                "json",
-            )
-        ),
-    )
 
 
 def decode_release(value: str) -> dict[str, Any]:
@@ -414,38 +384,19 @@ def record_outcome(
             evidence["semantic_status"] = (
                 "passed" if all(evidence["checks"].values()) else "failed"
             )
-    output.with_name("helm-upgrade.json").write_text(
-        json.dumps(evidence, indent=2, sort_keys=True) + "\n"
+    kube.record_outcome(
+        output, "helm-upgrade.json", evidence, completed=error is None, failure=error
     )
-    if checks := evidence.get("checks"):
-        output.with_name("semantic-outcome.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "checks": [
-                        {"name": name, "passed": passed}
-                        for name, passed in checks.items()
-                    ],
-                },
-                indent=2,
-                sort_keys=True,
-            )
-            + "\n"
-        )
-    if error is None:
-        output.write_text("FINISH-SIEVE-TEST\n")
-    elif evidence.get("observations"):
-        output.write_text("FAILED-SIEVE-TEST: " + error + "\n")
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workload", choices=["failed-upgrade-remediation"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--poll-seconds", type=float, default=1.0)
     parser.add_argument("--settle-seconds", type=float, default=5.0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     limits = (args.timeout, args.poll_seconds, args.settle_seconds)
     if not all(math.isfinite(value) for value in limits):
         parser.error("timeouts must be finite")
@@ -703,14 +654,12 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     evidence["status"] = "completed"
 
 
-def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
-        from denial_target import ADAPTER
+def main(argv: list[str] | None = None) -> int:
+    return dispatch(WRITE_DENIAL, run_workload, argv)
 
-        from sieve_tool.workloads.write_denial import main as write_denial_main
 
-        return write_denial_main(sys.argv[1:], ADAPTER)
-    args = parse_args()
+def run_workload(argv: list[str]) -> int:
+    args = parse_args(argv)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, Any] = {
         "workload": args.workload,

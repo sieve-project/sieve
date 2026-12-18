@@ -10,7 +10,7 @@ from typing import Any
 
 from sieve_tool.paths import repository_root
 from sieve_tool.process import ManagedProcess, deadline
-from sieve_tool.workloads.child_repair import get
+from sieve_tool.workloads.kube import get
 
 ROUTES = {"pooler": "sieve-pooler.default.svc", "direct": "sieve-db-rw.default.svc"}
 

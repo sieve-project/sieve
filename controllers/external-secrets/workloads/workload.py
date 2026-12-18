@@ -1,19 +1,16 @@
 """Delete or corrupt an owned Secret and require unchanged-parent repair."""
 
-import sys
 from collections.abc import Mapping
 
 from sieve_tool.workloads.child_repair import (
     Mutation,
     Observation,
-    Resource,
     Wait,
-    get,
-    kubectl,
     mutate_secret,
-    ready,
     run,
 )
+from sieve_tool.workloads.kube import Resource, get, kubectl, ready
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch, lazy
 
 
 class ExternalSecretsTarget:
@@ -87,23 +84,21 @@ class ExternalSecretsTarget:
         return mutate_secret(self.name, workload, child, "marker")
 
 
+def run_repair(arguments: list[str]) -> int:
+    return run(arguments, ExternalSecretsTarget(), timeout=180)
+
+
+ROUTES = {
+    **WRITE_DENIAL,
+    "metadata-*": lazy("metadata_workload:main"),
+    "bounded-sequences": lazy("sequence_workload:main"),
+    "miss-*": lazy("updates:run"),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    return dispatch(ROUTES, run_repair, argv)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
-        from denial_target import ADAPTER
-
-        from sieve_tool.workloads.write_denial import main as write_denial_main
-
-        raise SystemExit(write_denial_main(sys.argv[1:], ADAPTER))
-    if len(sys.argv) > 1 and sys.argv[1].startswith("metadata-"):
-        from metadata_workload import main as run_metadata
-
-        raise SystemExit(run_metadata(sys.argv[1:]))
-    if len(sys.argv) > 1 and sys.argv[1] == "bounded-sequences":
-        from sequence_workload import main as run_sequences
-
-        raise SystemExit(run_sequences(sys.argv[1:]))
-    if len(sys.argv) > 1 and sys.argv[1].startswith("miss-"):
-        from updates import run as run_updates
-
-        raise SystemExit(run_updates(sys.argv[1:]))
-    raise SystemExit(run(sys.argv[1:], ExternalSecretsTarget(), timeout=180))
+    raise SystemExit(main())

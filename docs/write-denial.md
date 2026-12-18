@@ -95,14 +95,16 @@ Put `denial_target.py` in the profile's `workloads` directory and expose
   children `healthy` checks. The runner records it with the parent's final
   status under `recovery.final`, so a failed recovery shows what was missing.
 
-Then dispatch the workloads from the profile's `workload.py`:
+Then route the workloads from the profile's `workload.py`. `WRITE_DENIAL`
+sends every `write-denial-*` workload to the runner with `denial_target.ADAPTER`:
 
 ```python
-if sys.argv[1].startswith("write-denial-"):
-    from denial_target import ADAPTER
-    from sieve_tool.workloads.write_denial import main as run_write_denial
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch
 
-    raise SystemExit(run_write_denial(sys.argv[1:], ADAPTER))
+ROUTES = {**WRITE_DENIAL, "other-workload": run_other}
+
+if __name__ == "__main__":
+    raise SystemExit(dispatch(ROUTES, run_default))
 ```
 
 ## Running

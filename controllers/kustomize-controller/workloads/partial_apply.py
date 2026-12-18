@@ -17,7 +17,7 @@ from workload import apply, patch
 
 from sieve_tool.paths import repository_root
 from sieve_tool.process import execution, run
-from sieve_tool.workloads.child_repair import get, kubectl, ready
+from sieve_tool.workloads.kube import get, kubectl, ready
 
 PARENT = "sieve-partial"
 NAMESPACE = "sieve-partial-created"
@@ -49,7 +49,7 @@ def archive(resources):
     return gzip.compress(stream.getvalue(), mtime=0)
 
 
-def main():
+def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "workload", choices=["partial-apply-control", "partial-apply-rejected"]
@@ -57,7 +57,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--timeout", type=float, default=90)
     parser.add_argument("--settle-seconds", type=float, default=5)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     for value in (args.timeout, args.settle_seconds):
         if not math.isfinite(value) or value <= 0:
             parser.error("timeouts and stability durations must be finite and positive")

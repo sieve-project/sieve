@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 from sieve_tool.process import Result, execution
-from sieve_tool.process import run as run_process
+from sieve_tool.workloads.kube import (
+    WorkloadError,
+    admission_policy,
+    controller_owner_uid,
+    run_kubectl,
+    wait_for,
+)
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch
 
 NAMESPACE = "default"
 PARENT = "sieve-handoff"
@@ -21,10 +28,6 @@ STATEFULSET = "prometheus-sieve-handoff"
 POD = f"{STATEFULSET}-0"
 POLICY = "sieve-prometheus-handoff-delete"
 FINALIZER = "sieve.io/hold-statefulset-deletion"
-
-
-class WorkloadError(RuntimeError):
-    """The workload could not establish its required evidence."""
 
 
 class Recorder:
@@ -47,22 +50,13 @@ class Recorder:
         stdin: dict[str, Any] | None = None,
         check: bool = True,
     ) -> Result:
-        operation_parts = ["kubectl", *args[:2]]
-        result = run_process(
+        return run_kubectl(
             ["kubectl", *args],
-            operation=" ".join(operation_parts),
-            input=None if stdin is None else json.dumps(stdin),
             cwd=self.output.parent,
-            capture_output=True,
-            check=False,
-            timeout=60,
+            operation=" ".join(["kubectl", *args[:2]]),
+            payload=stdin,
+            check=check,
         )
-        if check and result.returncode:
-            raise WorkloadError(
-                f"kubectl {' '.join(args)} failed ({result.returncode}): "
-                f"{result.stderr.strip()}"
-            )
-        return result
 
     def object(self, kind: str, name: str, *, namespaced: bool = True) -> Any:
         args = ["get", kind, name]
@@ -105,21 +99,6 @@ def metadata_uid(obj: dict[str, Any] | None) -> str | None:
     if obj is None:
         return None
     return obj.get("metadata", {}).get("uid")
-
-
-def controller_owner_uid(
-    obj: dict[str, Any] | None, *, kind: str, name: str
-) -> str | None:
-    if obj is None:
-        return None
-    for owner in obj.get("metadata", {}).get("ownerReferences", []):
-        if (
-            owner.get("kind") == kind
-            and owner.get("name") == name
-            and owner.get("controller") is True
-        ):
-            return owner.get("uid")
-    return None
 
 
 def condition_true(obj: dict[str, Any] | None, condition_type: str) -> bool:
@@ -169,27 +148,6 @@ def reported_healthy(sample: dict[str, Any]) -> bool:
     )
 
 
-def wait_for(
-    recorder: Recorder,
-    phase: str,
-    timeout: float,
-    interval: float,
-    predicate: Callable[[dict[str, Any]], bool],
-) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    last: dict[str, Any] | None = None
-    while True:
-        last = recorder.observe(phase)
-        if predicate(last):
-            return last
-        if time.monotonic() >= deadline:
-            raise WorkloadError(
-                f"timed out waiting for {phase}; last sample: "
-                + json.dumps(last, sort_keys=True)
-            )
-        time.sleep(interval)
-
-
 def stable_for(
     recorder: Recorder,
     phase: str,
@@ -237,41 +195,21 @@ def prometheus_manifest() -> dict[str, Any]:
 
 
 def policy_manifests() -> tuple[dict[str, Any], dict[str, Any]]:
-    policy = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
-        "kind": "ValidatingAdmissionPolicy",
-        "metadata": {"name": POLICY},
-        "spec": {
-            "failurePolicy": "Fail",
-            "matchConstraints": {
-                "resourceRules": [
-                    {
-                        "apiGroups": ["apps"],
-                        "apiVersions": ["v1"],
-                        "operations": ["DELETE"],
-                        "resources": ["statefulsets"],
-                        "scope": "Namespaced",
-                    }
-                ]
-            },
-            "validations": [
-                {
-                    "expression": (
-                        "oldObject.metadata.namespace != 'default' || "
-                        "oldObject.metadata.name != 'prometheus-sieve-handoff'"
-                    ),
-                    "message": "sieve synthetic StatefulSet delete denial",
-                }
-            ],
-        },
-    }
-    binding = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
-        "kind": "ValidatingAdmissionPolicyBinding",
-        "metadata": {"name": POLICY},
-        "spec": {"policyName": POLICY, "validationActions": ["Deny"]},
-    }
-    return policy, binding
+    return admission_policy(
+        POLICY,
+        [
+            {
+                "apiGroups": ["apps"],
+                "apiVersions": ["v1"],
+                "operations": ["DELETE"],
+                "resources": ["statefulsets"],
+                "scope": "Namespaced",
+            }
+        ],
+        "oldObject.metadata.namespace != 'default' || "
+        "oldObject.metadata.name != 'prometheus-sieve-handoff'",
+        "sieve synthetic StatefulSet delete denial",
+    )
 
 
 def compact(sample: dict[str, Any]) -> dict[str, Any]:
@@ -634,14 +572,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     return evidence
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("workload")
     parser.add_argument("output", type=Path)
     parser.add_argument("--timeout", type=float, default=240.0)
     parser.add_argument("--poll-seconds", type=float, default=1.0)
     parser.add_argument("--settle-seconds", type=float, default=5.0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     limits = (args.timeout, args.poll_seconds, args.settle_seconds)
     if not all(math.isfinite(value) for value in limits):
         parser.error("timeouts must be finite")
@@ -652,14 +590,12 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
-        from denial_target import ADAPTER
+def main(argv: list[str] | None = None) -> int:
+    return dispatch(WRITE_DENIAL, run_workload, argv)
 
-        from sieve_tool.workloads.write_denial import main as write_denial_main
 
-        return write_denial_main(sys.argv[1:], ADAPTER)
-    args = parse_args()
+def run_workload(argv: list[str]) -> int:
+    args = parse_args(argv)
     evidence_path = args.output.with_name("ownership-handoff.json")
     try:
         with execution(log_dir=args.output.parent / "kubectl-commands"):

@@ -14,7 +14,7 @@ from sieve_tool.events import (
     ReconcileEnd,
 )
 from sieve_tool.trace import Marker, read_trace
-from sieve_tool.workloads.child_repair import Resource
+from sieve_tool.workloads.kube import Resource
 from sieve_tool.workloads.sequences import PHASE_LABEL
 
 

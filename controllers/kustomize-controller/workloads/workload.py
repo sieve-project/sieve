@@ -7,7 +7,6 @@ import hashlib
 import io
 import json
 import math
-import sys
 import tarfile
 import time
 import traceback
@@ -18,8 +17,9 @@ import yaml
 
 from sieve_tool.paths import repository_root
 from sieve_tool.process import execution, run
-from sieve_tool.workloads.child_repair import get, kubectl, ready
+from sieve_tool.workloads.kube import apply, get, kubectl, patch, ready
 from sieve_tool.workloads.pruning import PruneRecoveryMonitor
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch, lazy
 from sieve_tool.workloads.semantic import StabilityWindow
 
 VICTIM = "zz-sieve-prune-victim"
@@ -30,26 +30,6 @@ PARENT = "sieve-prune"
 POLICY = "sieve-prune-deny"
 OWNER = "kustomize.toolkit.fluxcd.io/"
 REVISION = "main@sha1:" + "2" * 40
-
-
-def apply(value):
-    return json.loads(kubectl("apply", "-f", "-", "-o", "json", payload=value))
-
-
-def patch(kind, name, value, *, status=False):
-    return json.loads(
-        kubectl(
-            "patch",
-            kind,
-            name,
-            "--type=merge",
-            "-p",
-            json.dumps(value),
-            *(["--subresource=status"] if status else []),
-            "-o",
-            "json",
-        )
-    )
 
 
 def artifact(names):
@@ -91,12 +71,12 @@ def artifact(names):
     return gzip.compress(data.getvalue(), mtime=0)
 
 
-def main():
+def run_prune_retry(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workload", choices=["prune-retry"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--timeout", type=float, default=150)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("timeout must be finite and positive")
     directory = args.output.parent
@@ -486,18 +466,16 @@ def main():
     return 0
 
 
+ROUTES = {
+    **WRITE_DENIAL,
+    "partial-apply-control": lazy("partial_apply:main"),
+    "partial-apply-rejected": lazy("partial_apply:main"),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    return dispatch(ROUTES, run_prune_retry, argv)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
-        from denial_target import ADAPTER
-
-        from sieve_tool.workloads.write_denial import main as write_denial_main
-
-        raise SystemExit(write_denial_main(sys.argv[1:], ADAPTER))
-    if len(sys.argv) > 1 and sys.argv[1] in (
-        "partial-apply-control",
-        "partial-apply-rejected",
-    ):
-        from partial_apply import main as partial_main
-
-        raise SystemExit(partial_main())
     raise SystemExit(main())

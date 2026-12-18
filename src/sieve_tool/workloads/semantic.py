@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Literal
 
-from sieve_tool.workloads.child_repair import Resource, owned_by
+from sieve_tool.workloads.kube import Resource, owned_by
 
 
 @dataclass(frozen=True)

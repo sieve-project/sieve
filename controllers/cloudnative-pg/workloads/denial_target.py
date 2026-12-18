@@ -10,7 +10,8 @@ import time
 from typing import Any
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.workloads.write_denial import OperatorRef, WorkloadError
+from sieve_tool.workloads.kube import WorkloadError
+from sieve_tool.workloads.write_denial import OperatorRef
 
 NAMESPACE = "sieve-denial"
 CLUSTER = "sieve-db"

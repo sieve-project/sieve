@@ -7,13 +7,13 @@ import argparse
 import json
 import math
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from sieve_tool.process import Result, execution
-from sieve_tool.process import run as run_process
+from sieve_tool.workloads.kube import WorkloadError, run_kubectl, wait_for
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch
 
 NAMESPACE = "default"
 SCALED_OBJECT = "sieve-target-handoff"
@@ -22,10 +22,6 @@ TARGET_A = "sieve-scale-a"
 TARGET_B = "sieve-scale-b"
 MONITOR = "sieve-scale-monitor"
 INITIAL_REPLICAS = {TARGET_A: 4, TARGET_B: 1}
-
-
-class WorkloadError(RuntimeError):
-    """The workload could not establish its required evidence."""
 
 
 class Recorder:
@@ -40,21 +36,13 @@ class Recorder:
         stdin: dict[str, Any] | None = None,
         check: bool = True,
     ) -> Result:
-        result = run_process(
+        return run_kubectl(
             ["kubectl", *args],
-            operation="kubectl " + " ".join(args[:3]),
-            input=None if stdin is None else json.dumps(stdin),
-            capture_output=True,
-            check=False,
-            timeout=60,
             cwd=self.output.parent,
+            operation="kubectl " + " ".join(args[:3]),
+            payload=stdin,
+            check=check,
         )
-        if check and result.returncode:
-            raise WorkloadError(
-                f"kubectl {' '.join(args)} failed ({result.returncode}): "
-                f"{result.stderr.strip()}"
-            )
-        return result
 
     def object(self, kind: str, name: str, *, namespaced: bool = True) -> Any:
         args = ["get", kind, name]
@@ -178,34 +166,6 @@ def saved_original(resource: dict[str, Any] | None) -> int | None:
     return resource.get("status", {}).get("originalReplicaCount")
 
 
-def wait_for(
-    recorder: Recorder,
-    phase: str,
-    timeout: float,
-    interval: float,
-    settle: float,
-    predicate: Callable[[dict[str, Any]], bool],
-) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    stable_since: float | None = None
-    last: dict[str, Any] | None = None
-    while True:
-        last = recorder.observe(phase)
-        now = time.monotonic()
-        if predicate(last):
-            stable_since = stable_since or now
-            if now - stable_since >= settle:
-                return last
-        else:
-            stable_since = None
-        if now >= deadline:
-            raise WorkloadError(
-                f"timed out waiting for {phase}; last sample: "
-                + json.dumps(last, sort_keys=True)
-            )
-        time.sleep(interval)
-
-
 def worker_count(deployment_resource: dict[str, Any]) -> str | None:
     containers = deployment_resource["spec"]["template"]["spec"]["containers"]
     operator = next(
@@ -295,8 +255,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "initial-deployments-ready",
             args.timeout,
             args.poll_seconds,
-            args.settle_seconds,
-            lambda sample: (
+            settle_seconds=args.settle_seconds,
+            predicate=lambda sample: (
                 deployment_ready(sample["target_a"], INITIAL_REPLICAS[TARGET_A])
                 and deployment_ready(sample["target_b"], INITIAL_REPLICAS[TARGET_B])
             ),
@@ -307,8 +267,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "initial-target-scaled",
             args.timeout,
             args.poll_seconds,
-            args.settle_seconds,
-            lambda sample: (
+            settle_seconds=args.settle_seconds,
+            predicate=lambda sample: (
                 scaled_object_ready(sample["scaled_object"])
                 and saved_original(sample["scaled_object"])
                 == INITIAL_REPLICAS[direct_target]
@@ -350,8 +310,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 "target-handoff-reconciled",
                 args.timeout,
                 args.poll_seconds,
-                args.settle_seconds,
-                lambda sample: (
+                settle_seconds=args.settle_seconds,
+                predicate=lambda sample: (
                     sample["scaled_object"] is not None
                     and sample["scaled_object"]["spec"]["scaleTargetRef"]["name"]
                     == TARGET_B
@@ -388,8 +348,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "post-deletion-restoration",
             args.timeout,
             args.poll_seconds,
-            args.settle_seconds,
-            lambda sample: (
+            settle_seconds=args.settle_seconds,
+            predicate=lambda sample: (
                 sample["scaled_object"] is None
                 and sample["hpa"] is None
                 and replica_count(
@@ -459,14 +419,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     return evidence
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workload")
     parser.add_argument("output", type=Path)
     parser.add_argument("--timeout", type=float, default=240.0)
     parser.add_argument("--poll-seconds", type=float, default=1.0)
     parser.add_argument("--settle-seconds", type=float, default=5.0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     values = (args.timeout, args.poll_seconds, args.settle_seconds)
     if not all(math.isfinite(value) for value in values):
         parser.error("timeouts must be finite")
@@ -477,14 +437,12 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
-        from denial_target import ADAPTER
+def main(argv: list[str] | None = None) -> int:
+    return dispatch(WRITE_DENIAL, run_workload, argv)
 
-        from sieve_tool.workloads.write_denial import main as write_denial_main
 
-        return write_denial_main(sys.argv[1:], ADAPTER)
-    args = parse_args()
+def run_workload(argv: list[str]) -> int:
+    args = parse_args(argv)
     evidence_path = args.output.with_name("target-handoff.json")
     try:
         with execution(log_dir=args.output.parent / "kubectl-commands"):

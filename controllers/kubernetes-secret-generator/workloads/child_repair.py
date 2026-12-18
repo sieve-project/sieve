@@ -5,7 +5,8 @@ import json
 
 import workload as lifecycle
 
-from sieve_tool.workloads.child_repair import Mutation, delete_child, get, kubectl, run
+from sieve_tool.workloads.child_repair import Mutation, delete_child, run
+from sieve_tool.workloads.kube import get, kubectl
 
 
 class SecretTarget:

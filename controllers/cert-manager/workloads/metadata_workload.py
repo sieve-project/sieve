@@ -4,7 +4,8 @@ import json
 
 from sequence_workload import CertificateReader, CertificateSequences
 
-from sieve_tool.workloads.child_repair import Resource, Wait, get, kubectl, ready
+from sieve_tool.workloads.child_repair import Wait
+from sieve_tool.workloads.kube import Resource, get, kubectl, ready
 from sieve_tool.workloads.metadata.workload import run
 from sieve_tool.workloads.sequence_workload import SequenceObservation
 

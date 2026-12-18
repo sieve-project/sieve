@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from sieve_tool.process import Result, execution
-from sieve_tool.process import run as run_process
+from sieve_tool.workloads.kube import WorkloadError, record_outcome, run_kubectl
 
+EVIDENCE = "cnpg-metrics-lease.json"
 OPERATOR_NAMESPACE = "default"
 NAMESPACE = "sieve-metrics"
 CLUSTER = "sieve-db"
@@ -26,10 +27,6 @@ PROBE = "sieve-quota-probe"
 BLOCK_ENV = "SIEVE_CNPG_BLOCK_DEFAULT_MONITORING"
 LEASE_WAIT_LOG = "Primary lease not yet acquired"
 DEFAULT_POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie"
-
-
-class WorkloadError(RuntimeError):
-    """The workload could not establish the required evidence."""
 
 
 class Recorder:
@@ -49,21 +46,13 @@ class Recorder:
         if namespace:
             command.extend(["--namespace", namespace])
         command.extend(arguments)
-        result = run_process(
+        return run_kubectl(
             command,
-            operation="cloudnative-pg kubectl",
-            input=None if payload is None else json.dumps(payload),
             cwd=self.output.parent,
-            capture_output=True,
-            check=False,
-            timeout=60,
+            operation="cloudnative-pg kubectl",
+            payload=payload,
+            check=check,
         )
-        if check and result.returncode:
-            raise WorkloadError(
-                f"kubectl {' '.join(arguments)} failed ({result.returncode}): "
-                f"{result.stderr.strip()}"
-            )
-        return result
 
     def object(
         self, kind: str, name: str, *, namespace: str | None = None
@@ -283,29 +272,6 @@ def failure_reports(recorder: Recorder) -> dict[str, Any]:
     return {"logLines": log_lines, "warningEvents": warnings}
 
 
-def record_outcome(output: Path, evidence: dict[str, Any], *, completed: bool) -> None:
-    output.with_name("cnpg-metrics-lease.json").write_text(
-        json.dumps(evidence, indent=2, sort_keys=True) + "\n"
-    )
-    if checks := evidence.get("checks"):
-        output.with_name("semantic-outcome.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "checks": [
-                        {"name": name, "passed": passed}
-                        for name, passed in checks.items()
-                    ],
-                },
-                indent=2,
-                sort_keys=True,
-            )
-            + "\n"
-        )
-    if completed:
-        output.write_text("FINISH-SIEVE-TEST\n")
-
-
 def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     recorder = Recorder(args.output)
     validate_operator(recorder)
@@ -451,11 +417,11 @@ def main(argv: list[str] | None = None) -> int:
                 evidence["status"] = "cleanup-failed"
 
     if error_message is not None:
-        record_outcome(args.output, evidence, completed=False)
+        record_outcome(args.output, EVIDENCE, evidence, completed=False)
         print(error_message, file=sys.stderr)
         return 1
 
-    record_outcome(args.output, evidence, completed=True)
+    record_outcome(args.output, EVIDENCE, evidence, completed=True)
     return 0
 
 

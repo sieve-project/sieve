@@ -13,7 +13,8 @@ from typing import Protocol
 from sieve_tool.plans import FaultPlan, write_plan
 from sieve_tool.process import ProcessTimeout, deadline, execution
 from sieve_tool.process import run as run_process
-from sieve_tool.workloads.child_repair import Resource, Wait, get, kubectl
+from sieve_tool.workloads.child_repair import Wait
+from sieve_tool.workloads.kube import Resource, get, kubectl
 from sieve_tool.workloads.metadata.cases import case_for_workload, explore
 from sieve_tool.workloads.semantic import (
     HistoryEquivalenceMonitor,

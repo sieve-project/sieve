@@ -33,6 +33,7 @@ source-directory paths as controller identifiers.
 | `oracle.results` | Typed verdicts and existing serialized result fields |
 | `reporting` | Fault proofs, missed-state verification, plan diagnostics and `sieve report` |
 | `workloads` | Workload driver, child repair, write denial, update and sequence helpers |
+| `workloads.kube`, `workloads.registry` | kubectl access, polling and evidence files shared by profiles; workload routing |
 | `workloads.metadata` | Bounded metadata history cases, planning and review |
 | `acceptance` | Run frozen Linux regressions and independently verify raw fault evidence |
 | `devtools` | Generate CI workflows and verify source revisions |

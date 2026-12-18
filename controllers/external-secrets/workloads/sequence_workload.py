@@ -4,7 +4,8 @@ import base64
 
 from updates import VALUES, setup
 
-from sieve_tool.workloads.child_repair import Resource, Wait, get, ready
+from sieve_tool.workloads.child_repair import Wait
+from sieve_tool.workloads.kube import Resource, get, ready
 from sieve_tool.workloads.sequence_workload import (
     SequenceObservation,
     SequenceState,

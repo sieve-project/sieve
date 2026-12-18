@@ -12,7 +12,8 @@ from typing import Any, Protocol
 
 from sieve_tool.plans import write_plan
 from sieve_tool.process import deadline, execution
-from sieve_tool.workloads.child_repair import Resource, Wait, get, kubectl
+from sieve_tool.workloads.child_repair import Wait
+from sieve_tool.workloads.kube import Resource, get, kubectl
 from sieve_tool.workloads.semantic import (
     LatestStateMonitor,
     SemanticVerdict,

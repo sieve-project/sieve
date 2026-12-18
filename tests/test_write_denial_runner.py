@@ -619,7 +619,7 @@ def test_main_rejects_unknown_cases_and_bad_limits(tmp_path, capsys):
 
 
 def test_wait_until_returns_once_true_and_raises_on_timeout():
-    from sieve_tool.workloads.write_denial import WorkloadError, wait_until
+    from sieve_tool.workloads.kube import WorkloadError, wait_until
 
     calls = iter([False, True])
     wait_until(lambda: next(calls), "second call", timeout=5, poll_seconds=0.01)

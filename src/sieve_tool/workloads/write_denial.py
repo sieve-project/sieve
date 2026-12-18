@@ -39,6 +39,7 @@ from sieve_tool.faults.write_denial import (
 )
 from sieve_tool.process import Result, execution
 from sieve_tool.process import run as run_process
+from sieve_tool.workloads.kube import WorkloadError
 
 type Resource = dict[str, Any]
 type Verdict = Literal[
@@ -51,10 +52,6 @@ type Verdict = Literal[
 ]
 
 FINISH = "FINISH-SIEVE-TEST\n"
-
-
-class WorkloadError(RuntimeError):
-    pass
 
 
 @dataclass(frozen=True)
@@ -176,21 +173,6 @@ def _final_view(case: DenialCase, adapter: DenialAdapter, api: Any) -> Resource:
         except Exception as error:
             view["adapter"] = {"error": f"{type(error).__name__}: {error}"}
     return view
-
-
-def wait_until(
-    predicate: Callable[[], bool],
-    description: str,
-    *,
-    timeout: float = 300,
-    poll_seconds: float = 2,
-) -> None:
-    """Adapter helper for setup steps: poll until the predicate holds."""
-    end = time.monotonic() + timeout
-    while not predicate():
-        if time.monotonic() >= end:
-            raise WorkloadError(f"timed out waiting for {description}")
-        time.sleep(poll_seconds)
 
 
 class KubectlApi:

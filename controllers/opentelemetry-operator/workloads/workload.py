@@ -10,12 +10,19 @@ import os
 import sys
 import time
 import traceback
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from sieve_tool.process import Result, execution
-from sieve_tool.process import run as run_process
+from sieve_tool.workloads.kube import (
+    WorkloadError,
+    admission_policy,
+    controller_owner_uid,
+    record_outcome,
+    run_kubectl,
+    wait_for,
+)
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch
 
 NAMESPACE = "default"
 PARENT = "sieve-cluster-observability"
@@ -27,11 +34,8 @@ TARGET_ALLOCATOR = f"{PARENT}-targetallocator"
 TARGET_ALLOCATOR_IMAGE = (
     "ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.162.0"
 )
+EVIDENCE = "opentelemetry-cluster-ownership.json"
 POLICY = "sieve-otel-collector-delete"
-
-
-class WorkloadError(RuntimeError):
-    """The workload could not establish the required evidence."""
 
 
 class Recorder:
@@ -51,21 +55,13 @@ class Recorder:
         if namespaced:
             command.extend(["--namespace", NAMESPACE])
         command.extend(arguments)
-        result = run_process(
+        return run_kubectl(
             command,
-            operation="OpenTelemetry ownership kubectl",
-            input=None if payload is None else json.dumps(payload),
             cwd=self.output.parent,
-            capture_output=True,
-            check=False,
-            timeout=60,
+            operation="OpenTelemetry ownership kubectl",
+            payload=payload,
+            check=check,
         )
-        if check and result.returncode:
-            raise WorkloadError(
-                f"kubectl {' '.join(arguments)} failed ({result.returncode}): "
-                f"{result.stderr.strip()}"
-            )
-        return result
 
     def object(
         self, kind: str, name: str, *, namespaced: bool = True
@@ -124,21 +120,6 @@ class Recorder:
 
 def uid(value: dict[str, Any] | None) -> str | None:
     return None if value is None else value.get("metadata", {}).get("uid")
-
-
-def controller_owner_uid(
-    value: dict[str, Any] | None, *, kind: str, name: str
-) -> str | None:
-    if value is None:
-        return None
-    for reference in value.get("metadata", {}).get("ownerReferences") or []:
-        if (
-            reference.get("kind") == kind
-            and reference.get("name") == name
-            and reference.get("controller") is True
-        ):
-            return reference.get("uid")
-    return None
 
 
 def current_condition(value: dict[str, Any] | None, condition_type: str) -> bool:
@@ -219,40 +200,6 @@ def all_children_owned(sample: dict[str, Any]) -> bool:
     )
 
 
-def wait_for(
-    recorder: Recorder,
-    phase: str,
-    timeout: float,
-    poll_seconds: float,
-    predicate: Callable[[dict[str, Any]], bool],
-    *,
-    settle_seconds: float = 0,
-    stability_key: Callable[[dict[str, Any]], object] | None = None,
-) -> dict[str, Any]:
-    end = time.monotonic() + timeout
-    stable_since: float | None = None
-    stable_value: object | None = None
-    last: dict[str, Any] | None = None
-    while time.monotonic() < end:
-        last = recorder.observe(phase)
-        now = time.monotonic()
-        value = stability_key(last) if stability_key else None
-        if predicate(last):
-            if stable_since is None or value != stable_value:
-                stable_since = now
-                stable_value = value
-            if now - stable_since >= settle_seconds:
-                return last
-        else:
-            stable_since = None
-            stable_value = None
-        time.sleep(min(poll_seconds, max(0, end - time.monotonic())))
-    raise WorkloadError(
-        f"timed out waiting for {phase}; last sample: "
-        + json.dumps(last, sort_keys=True)
-    )
-
-
 def apply(recorder: Recorder, manifest: dict[str, Any]) -> dict[str, Any]:
     result = recorder.kubectl("apply", "-f", "-", "-o", "json", payload=manifest)
     return json.loads(result.stdout)
@@ -286,41 +233,22 @@ def target_allocator_manifest() -> dict[str, Any]:
 
 
 def policy_manifests(action: str = "Deny") -> tuple[dict[str, Any], dict[str, Any]]:
-    policy = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
-        "kind": "ValidatingAdmissionPolicy",
-        "metadata": {"name": POLICY},
-        "spec": {
-            "failurePolicy": "Fail",
-            "matchConstraints": {
-                "resourceRules": [
-                    {
-                        "apiGroups": ["opentelemetry.io"],
-                        "apiVersions": ["v1beta1"],
-                        "operations": ["DELETE"],
-                        "resources": ["opentelemetrycollectors"],
-                        "scope": "Namespaced",
-                    }
-                ]
-            },
-            "validations": [
-                {
-                    "expression": (
-                        "oldObject.metadata.namespace != 'default' || "
-                        f"!(oldObject.metadata.name in ['{AGENT}', '{CLUSTER}'])"
-                    ),
-                    "message": "sieve synthetic OpenTelemetryCollector delete denial",
-                }
-            ],
-        },
-    }
-    binding = {
-        "apiVersion": "admissionregistration.k8s.io/v1",
-        "kind": "ValidatingAdmissionPolicyBinding",
-        "metadata": {"name": POLICY},
-        "spec": {"policyName": POLICY, "validationActions": [action]},
-    }
-    return policy, binding
+    return admission_policy(
+        POLICY,
+        [
+            {
+                "apiGroups": ["opentelemetry.io"],
+                "apiVersions": ["v1beta1"],
+                "operations": ["DELETE"],
+                "resources": ["opentelemetrycollectors"],
+                "scope": "Namespaced",
+            }
+        ],
+        "oldObject.metadata.namespace != 'default' || "
+        f"!(oldObject.metadata.name in ['{AGENT}', '{CLUSTER}'])",
+        "sieve synthetic OpenTelemetryCollector delete denial",
+        action=action,
+    )
 
 
 def validate_controller(recorder: Recorder) -> dict[str, Any]:
@@ -404,29 +332,6 @@ def remove_policy(recorder: Recorder) -> list[str]:
                 + (result.stderr or result.stdout).strip()
             )
     return errors
-
-
-def record_outcome(output: Path, evidence: dict[str, Any], *, completed: bool) -> None:
-    output.with_name("opentelemetry-cluster-ownership.json").write_text(
-        json.dumps(evidence, indent=2, sort_keys=True) + "\n"
-    )
-    if checks := evidence.get("checks"):
-        output.with_name("semantic-outcome.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "checks": [
-                        {"name": name, "passed": passed}
-                        for name, passed in checks.items()
-                    ],
-                },
-                indent=2,
-                sort_keys=True,
-            )
-            + "\n"
-        )
-    if completed:
-        output.write_text("FINISH-SIEVE-TEST\n")
 
 
 def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
@@ -601,14 +506,14 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     evidence["status"] = "completed"
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workload", choices=["cluster-ownership-handoff"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--poll-seconds", type=float, default=1.0)
     parser.add_argument("--settle-seconds", type=float, default=5.0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     limits = (args.timeout, args.poll_seconds, args.settle_seconds)
     if not all(math.isfinite(value) for value in limits):
         parser.error("timeouts must be finite")
@@ -619,14 +524,12 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
-        from denial_target import ADAPTER
+def main(argv: list[str] | None = None) -> int:
+    return dispatch(WRITE_DENIAL, run_workload, argv)
 
-        from sieve_tool.workloads.write_denial import main as write_denial_main
 
-        return write_denial_main(sys.argv[1:], ADAPTER)
-    args = parse_args()
+def run_workload(argv: list[str]) -> int:
+    args = parse_args(argv)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, Any] = {
         "workload": args.workload,
@@ -657,11 +560,11 @@ def main() -> int:
                     evidence["status"] = "cleanup-failed"
 
     if error_message is not None:
-        record_outcome(args.output, evidence, completed=False)
+        record_outcome(args.output, EVIDENCE, evidence, completed=False)
         print(error_message, file=sys.stderr)
         return 1
 
-    record_outcome(args.output, evidence, completed=True)
+    record_outcome(args.output, EVIDENCE, evidence, completed=True)
     return 0
 
 

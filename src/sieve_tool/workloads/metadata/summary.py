@@ -12,7 +12,7 @@ from pydantic import TypeAdapter
 from sieve_tool.config import metadata_subjects
 from sieve_tool.oracle.artifacts import read_artifact, read_outcome
 from sieve_tool.reporting.fault_proofs import SemanticOutcome
-from sieve_tool.workloads.child_repair import Resource
+from sieve_tool.workloads.kube import Resource
 from sieve_tool.workloads.metadata.cases import validate_case_plan
 from sieve_tool.workloads.metadata.coverage import delivery_overlap
 from sieve_tool.workloads.overlap import verify_scheduled_overlap

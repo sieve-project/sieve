@@ -13,8 +13,8 @@ from typing import Any
 from clients import Clients
 
 from sieve_tool.process import ProcessError, ProcessTimeout, deadline, execution
-from sieve_tool.workloads.child_repair import Resource, get
-from sieve_tool.workloads.child_repair import kubectl as run_kubectl
+from sieve_tool.workloads.kube import Resource, get
+from sieve_tool.workloads.kube import kubectl as run_kubectl
 
 CLUSTER = "sieve-db"
 POOLER = "sieve-pooler"

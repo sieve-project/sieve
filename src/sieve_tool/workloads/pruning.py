@@ -3,7 +3,7 @@
 from copy import deepcopy
 from typing import Literal
 
-from sieve_tool.workloads.child_repair import Resource
+from sieve_tool.workloads.kube import Resource
 from sieve_tool.workloads.semantic import SemanticVerdict
 
 

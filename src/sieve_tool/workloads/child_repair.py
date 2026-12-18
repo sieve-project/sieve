@@ -10,11 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from sieve_tool.paths import repository_root
 from sieve_tool.process import ProcessTimeout, deadline, execution
-from sieve_tool.process import run as run_process
+from sieve_tool.workloads.kube import Resource, kubectl, owned_by
 
-type Resource = dict[str, Any]
 type Observation = dict[str, Resource | None]
 type Wait = Callable[[Callable[[], bool], str], None]
 
@@ -39,22 +37,6 @@ def delete_child(plural: str, name: str, uid: str) -> Mutation:
         },
     )
     return Mutation(json.loads(response))
-
-
-def kubectl(*arguments: str, payload: Resource | None = None) -> str:
-    return run_process(
-        ["kubectl", "--namespace", "default", *arguments],
-        input=json.dumps(payload) if payload is not None else None,
-        capture_output=True,
-        category="request",
-        operation="managed-child repair kubectl",
-        cwd=repository_root(),
-    ).stdout
-
-
-def get(kind: str, name: str) -> Resource | None:
-    raw = kubectl("get", kind, name, "--ignore-not-found", "-o", "json")
-    return json.loads(raw) if raw.strip() else None
 
 
 def mutate_secret(name: str, workload: str, child: Resource, field: str) -> Mutation:
@@ -85,16 +67,6 @@ def mutate_secret(name: str, workload: str, child: Resource, field: str) -> Muta
     return Mutation(response, response["data"].get(field) == value)
 
 
-def ready(resource: Resource | None) -> bool:
-    return resource is not None and any(
-        c.get("type") == "Ready"
-        and c.get("status") == "True"
-        and c.get("observedGeneration", resource["metadata"].get("generation"))
-        == resource["metadata"].get("generation")
-        for c in resource.get("status", {}).get("conditions", [])
-    )
-
-
 class RepairTarget(Protocol):
     """Operator rules; the runner owns waits, identity checks, and artifacts."""
 
@@ -107,16 +79,6 @@ class RepairTarget(Protocol):
     def mutate(self, workload: str, child: Resource) -> Mutation:
         """Return the response and whether it establishes the intended drift."""
         ...
-
-
-def owned_by(child: Resource, parent: Resource) -> bool:
-    return any(
-        ref.get("uid") == parent["metadata"]["uid"]
-        and ref.get("kind") == parent["kind"]
-        and ref.get("name") == parent["metadata"]["name"]
-        and ref.get("controller") is True
-        for ref in child["metadata"].get("ownerReferences", [])
-    )
 
 
 def run(arguments: Sequence[str], target: RepairTarget, *, timeout: float) -> int:

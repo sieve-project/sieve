@@ -5,7 +5,6 @@ import base64
 import json
 import math
 import re
-import sys
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -16,15 +15,12 @@ from sieve_tool.process import run as run_process
 from sieve_tool.workloads.child_repair import (
     Mutation,
     Observation,
-    Resource,
     Wait,
-    get,
-    kubectl,
     mutate_secret,
-    owned_by,
-    ready,
     run,
 )
+from sieve_tool.workloads.kube import Resource, get, kubectl, owned_by, ready
+from sieve_tool.workloads.registry import WRITE_DENIAL, dispatch
 from sieve_tool.workloads.updates import IndependentUpdates
 
 
@@ -333,24 +329,23 @@ class IndependentTarget(CertManagerTarget):
         return super().mutate(workload, child)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    arguments = list(sys.argv[1:] if argv is None else argv)
-    if arguments and arguments[0].startswith("write-denial-"):
-        from denial_target import ADAPTER
+def run_metadata(arguments: list[str]) -> int:
+    from metadata_workload import main
 
-        from sieve_tool.workloads.write_denial import main as write_denial_main
+    return main(arguments, CertManagerTarget())
 
-        return write_denial_main(arguments, ADAPTER)
-    if arguments and arguments[0].startswith("metadata-"):
-        from metadata_workload import main as run_metadata
 
-        return run_metadata(arguments, CertManagerTarget())
-    if arguments and arguments[0] == "bounded-sequences":
-        from sequence_workload import main as run_sequences
+def run_sequences(arguments: list[str]) -> int:
+    from sequence_workload import main
 
-        return run_sequences(arguments, CertManagerTarget())
-    if not arguments or "-miss-" not in arguments[0]:
-        return run(arguments, CertManagerTarget(), timeout=180)
+    return main(arguments, CertManagerTarget())
+
+
+def run_repair(arguments: list[str]) -> int:
+    return run(arguments, CertManagerTarget(), timeout=180)
+
+
+def run_independent(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "workload",
@@ -370,6 +365,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         IndependentTarget(args.workload, args.output, args.update_interval),
         timeout=180,
     )
+
+
+ROUTES = {
+    **WRITE_DENIAL,
+    "metadata-*": run_metadata,
+    "bounded-sequences": run_sequences,
+    "delete-child-miss-*": run_independent,
+    "drift-child-miss-*": run_independent,
+}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return dispatch(ROUTES, run_repair, argv)
 
 
 if __name__ == "__main__":
