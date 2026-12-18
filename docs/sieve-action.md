@@ -1,6 +1,6 @@
 # Running Sieve in GitHub Actions
 
-The fork's [reusable workflow](../.github/workflows/run-sieve.yml) accepts an
+The [reusable workflow](../.github/workflows/run-sieve.yml) accepts an
 existing controller integration and runs learning and generated fault plans on
 Ubuntu 22.04. For the maintained Secret Generator acceptance suite and its
 independent evidence checks, see [acceptance validation](acceptance.md).
@@ -11,7 +11,7 @@ The harness and integration are separate checkouts. Both revisions are required
 full, lowercase, 40-character Git commit SHAs. Branches, tags and abbreviated
 hashes are rejected. The workflow checks actual `HEAD` values and clean source
 before executing the integration, then uploads both source records with results.
-The Sieve checkout always comes from `Saadmrp1038/sieve`. Integration assets are
+The Sieve checkout always comes from `sieve-project/sieve`. Integration assets are
 installed from the verified Git archive, excluding ignored host files. The profile
 must be standalone; symbolic links must remain within it.
 
@@ -22,14 +22,14 @@ and [checkout's commit examples](https://github.com/actions/checkout#checkout-pu
 
 | Input | Meaning |
 |---|---|
-| `sieve-revision` | Exact Sieve fork commit to test |
+| `sieve-revision` | Exact Sieve commit to test |
 | `controller-name` | Controller identifier under `controllers/` |
 | `github-repo` | Integration repository in `owner/repository` form |
 | `github-ref` | Exact integration commit |
 | `subdirectory` | Integration directory containing `config.json`, build/deploy assets and workloads |
 | `workload_name` | Workload to execute |
 
-For a caller in this fork, use `${{ github.event.pull_request.head.sha || github.sha }}`
+For a caller in this repository, use `${{ github.event.pull_request.head.sha || github.sha }}`
 for `sieve-revision`. For external callers, configure the desired Sieve SHA
 explicitly. Pin the reusable workflow's `uses` reference to a reviewed commit too.
 The workflow does not require Docker Hub credentials for public images.
@@ -37,7 +37,7 @@ The workflow does not require Docker Hub credentials for public images.
 ```yaml
 jobs:
   experiment:
-    uses: Saadmrp1038/sieve/.github/workflows/run-sieve.yml@main
+    uses: sieve-project/sieve/.github/workflows/run-sieve.yml@main
     with:
       sieve-revision: ${{ vars.SIEVE_REVISION }}
       controller-name: example-operator

@@ -131,7 +131,13 @@ custom resource in `config.json`:
 `sieve metadata plan` then freezes control and fault plans for every declared
 subject, and `sieve metadata report`, `summary` and `coverage` review the
 executed cases. Sieve adds `test_setting` entries for the metadata workloads
-and `bounded-sequences`; set an entry yourself only to change it.
+and `bounded-sequences`; set an entry yourself only to change it. See
+[metadata histories](faults/metadata-histories.md) for what the cases check.
+
+### Workload faults (optional)
+A profile can add [write denial](faults/write-denial.md) cases with a
+`denial_target.py` adapter and [child repair](faults/child-repair.md) cases with
+a small target class. Both run in vanilla mode.
 
 Now you are all set. To test your controllers, just build the images:
 ```

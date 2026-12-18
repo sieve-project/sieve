@@ -45,7 +45,7 @@ metadata history workloads; see [porting](../../docs/port.md#metadata-history-wo
 ## Write-denial cases
 
 Cases: `secret-create`, `secret-update`. See
-[write denial](../../docs/write-denial.md).
+[write denial](../../docs/faults/write-denial.md).
 
 ## Running
 

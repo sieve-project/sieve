@@ -1,6 +1,6 @@
-## Using Sieve to detect a stale-state bug in rabbitmq-operator
+# Using Sieve to detect a stale-state bug in rabbitmq-operator
 
-**Before trying the demo, please ensure your local environment meets all the [requirements](https://github.com/sieve-project/sieve#requirements) otherwise Sieve may not work.**
+**Before trying the demo, please ensure your local environment meets all the [requirements](../README.md#requirements) otherwise Sieve may not work.**
 
 ### What is Sieve?
 

@@ -86,7 +86,7 @@ The plans in `plans/` are written by hand and use standard Sieve actions.
 ## Write-denial cases
 
 Cases: `monitoring-at-start`, `lease-at-start`. See
-[write denial](../../docs/write-denial.md).
+[write denial](../../docs/faults/write-denial.md).
 
 ## Running
 

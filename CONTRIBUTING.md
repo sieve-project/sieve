@@ -39,7 +39,7 @@ with `write_command` and found through `command_env`. A fake that keeps state
 in a file must replace that file atomically, because a deadline can kill the
 fake mid-write.
 
-The host harness uses Python 3.14.9, uv 0.13.5, and Go 1.27.3.
+The host harness uses Python 3.14.9, uv 0.13.5, and Go 1.27.5.
 The Go toolchain is selected by `go.work`; CI reads that file too.
 Controller Dockerfiles retain their experiment-specific compilers and SDKs.
 The injected client has no third-party dependencies and retains a Go 1.13
@@ -104,9 +104,8 @@ and wrong scalar types fail at these boundaries. Historical `actions: null`
 plans remain unfaulted schedules. Generators construct typed actions and retain
 their existing occurrence counts and trigger expressions.
 
-Reviewed contract fixtures live in `fixtures/plans/`. The generation snapshots
-were captured before the refactor; do not regenerate them to make a failing
-behavior check pass. Instrumentation fixtures under `go/instrumenter/testdata/`
+Reviewed contract fixtures live in `fixtures/plans/`. Do not regenerate the
+generation snapshots to make a failing behavior check pass. Instrumentation fixtures under `go/instrumenter/testdata/`
 check emitted source and execute it against the actual injected client offline.
 Their README describes deliberate snapshot updates.
 
@@ -135,9 +134,9 @@ Running milestone, so it can finish and allow the schedule's resume trigger.
 Intentional pauses have no additional timeout; cancellation remains tied to the
 experiment's lifecycle.
 
-Trace contracts live in `fixtures/traces/`. Their snapshots were captured from
-the preceding engine, including interval endpoints, causality edges, differences,
-counters, pruning counts and complete plans. Compare them after parser or graph
+Trace contracts live in `fixtures/traces/`. Their snapshots record interval
+endpoints, causality edges, differences, counters, pruning counts and complete
+plans. Compare them after parser or graph
 changes; do not regenerate expectations to hide a change in interpretation.
 Trace failures should identify the source line and operation. Preserve valid
 interrupted histories, opaque reconciliation IDs and line-position ordering.
@@ -154,6 +153,6 @@ classification and negative controls when changing these boundaries.
 
 CI verifies immutable checkout revisions and keeps cleanup inside the owning
 Sieve process. After changing generated workflows, regenerate and compare them.
-`actionlint` v1.7.12 validates all workflow YAML, including the on-demand acceptance
-workflow. See [acceptance validation](docs/acceptance.md) for the smoke/full CLI,
-image-cache provenance, deadlines, evidence checks and dedicated runner setup.
+`actionlint` v1.7.12 validates all workflow YAML. See
+[acceptance validation](docs/acceptance.md) for the smoke and full suites, the
+image cache, deadlines and evidence checks.

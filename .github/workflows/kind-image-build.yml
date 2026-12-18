@@ -16,7 +16,7 @@ permissions:
   contents: read
   packages: write
 env:
-  IMAGE_NAMESPACE: ghcr.io/saadmrp1038/sieve
+  IMAGE_NAMESPACE: ghcr.io/sieve-project/action
 jobs:
   build:
     runs-on: ${{ inputs.platform-os }}
@@ -60,11 +60,6 @@ jobs:
           uv run --locked --no-dev sieve build --kubernetes-version v1.18.9 -m vanilla --push -r $IMAGE_NAMESPACE
           uv run --locked --no-dev sieve build --kubernetes-version v1.18.9 -m learn --push -r $IMAGE_NAMESPACE
           uv run --locked --no-dev sieve build --kubernetes-version v1.18.9 -m test --push -r $IMAGE_NAMESPACE
-      # - name: Build Image for v1.23
-      #   run: |
-      #     uv run --locked --no-dev sieve build --kubernetes-version v1.23.16 -m vanilla --push -r $IMAGE_NAMESPACE
-      #     uv run --locked --no-dev sieve build --kubernetes-version v1.23.16 -m learn --push -r $IMAGE_NAMESPACE
-      #     uv run --locked --no-dev sieve build --kubernetes-version v1.23.16 -m test --push -r $IMAGE_NAMESPACE
       - name: Build Image for v1.24
         run: |
           uv run --locked --no-dev sieve build --kubernetes-version v1.24.10 -m vanilla --push -r $IMAGE_NAMESPACE

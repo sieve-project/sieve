@@ -57,7 +57,7 @@ the temporary Secrets instead of their random names.
 
 ## Write-denial cases
 
-Cases: `secret-update`. See [write denial](../../docs/write-denial.md).
+Cases: `secret-update`. See [write denial](../../docs/faults/write-denial.md).
 
 ## Running
 

@@ -44,7 +44,7 @@ semantic status separate.
 ## Write-denial cases
 
 Cases: `anchor-create`, `prune-delete`, `anchor-update`. See
-[write denial](../../docs/write-denial.md).
+[write denial](../../docs/faults/write-denial.md).
 
 ## Running
 
@@ -54,3 +54,9 @@ uv run --locked sieve vanilla -c kustomize-controller -w prune-retry -r REGISTRY
 uv run --locked sieve learn -c kustomize-controller -w prune-retry --build-oracle -r REGISTRY
 uv run --locked sieve test -c kustomize-controller -p PLAN -r REGISTRY
 ```
+
+## Bugs found
+
+- [fluxcd/kustomize-controller#1803](https://github.com/fluxcd/kustomize-controller/issues/1803):
+  a failed apply stage can leave objects created by an earlier stage out of the
+  inventory, so they are never pruned (`partial-apply-rejected`).

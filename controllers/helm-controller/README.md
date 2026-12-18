@@ -38,7 +38,7 @@ release and still finish the remediation.
 ## Write-denial cases
 
 Cases: `storage-create`, `content-update`. See
-[write denial](../../docs/write-denial.md).
+[write denial](../../docs/faults/write-denial.md).
 
 ## Running
 
@@ -48,3 +48,9 @@ uv run --locked sieve vanilla -c helm-controller -w failed-upgrade-remediation -
 uv run --locked sieve learn -c helm-controller -w failed-upgrade-remediation --build-oracle -r REGISTRY
 uv run --locked sieve test -c helm-controller -p PLAN -r REGISTRY
 ```
+
+## Bugs found
+
+- [fluxcd/helm-controller#1653](https://github.com/fluxcd/helm-controller/issues/1653):
+  a controller restart during an upgrade can lose release history and prevent
+  rollback (intermediate-state plans for `failed-upgrade-remediation`).

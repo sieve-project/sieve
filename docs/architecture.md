@@ -130,7 +130,7 @@ physically effective; dynamic reachability still requires execution evidence.
 
 ## Host dependencies and experiment dependencies
 
-The host package uses Python 3.14 and current Docker/Kubernetes SDKs. Go 1.27.3
+The host package uses Python 3.14 and current Docker/Kubernetes SDKs. Go 1.27.5
 builds the coordinator and AST instrumenter. They are built with `GOWORK=off`
 so each module uses its declared graph.
 
@@ -255,12 +255,11 @@ cover identity propagation and unchanged function return behavior.
 One existing limitation is deliberately preserved. The decoded `from_cache`
 flag remains false for both cache and REST records because the previous decoder
 compared a boolean with a string; `TraceRecord.marker` retains the actual source.
-The annotated-call range behavior above was added and validated through the
-public learning CLI, sealed Flux trace replays and fresh native qualification.
+The learning CLI tests and the Flux trace replays cover the annotated-call
+range behavior above.
 
 `fixtures/traces/` freezes decoded fields, intervals, graph contents, derived
-values, pruning counts and full plan contents from the engine before this
-refactor. It includes real Secret Generator and RabbitMQ traces plus interleaved
+values, pruning counts and full plan contents from reviewed runs. It includes real Secret Generator and RabbitMQ traces plus interleaved
 and interrupted synthetic histories. See its README for sanitization and capture
 provenance. These expectations are reviewed evidence, not generated test output.
 
@@ -293,6 +292,6 @@ does not make verdict decisions.
 The 38 frozen verdicts in `fixtures/oracle-contracts/` include retained clean and
 incomplete Secret Generator runs plus explicit operand failures. Reference data,
 learned masks, exact alarms and serialized result records are compared against
-the preceding implementation. These snapshots retain existing interpretation,
+these snapshots. They retain the existing interpretation,
 including the learner's handling of type changes; changing verdict rules requires
 separate review and evidence.

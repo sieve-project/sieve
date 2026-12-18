@@ -199,31 +199,36 @@ def generate_test_jobs(self_hosted: bool) -> dict[str, Workflow]:
     return jobs
 
 
+# Where the workflows push and pull images; the same as the packaged
+# container_registry default.
+IMAGE_NAMESPACE = "ghcr.io/sieve-project/action"
+
+
 def workflow_definitions() -> dict[str, Workflow]:
     return {
         "regression-testing.yml": {
             "name": "Regression Testing",
             "on": {"pull_request": None, "workflow_dispatch": None},
-            "env": {"IMAGE_NAMESPACE": "ghcr.io/sieve-project/action"},
+            "env": {"IMAGE_NAMESPACE": IMAGE_NAMESPACE},
             "jobs": generate_test_jobs(False),
         },
         "example-controller-image-build.yml": {
             "name": "Controller Image Build",
             "on": {"workflow_dispatch": None},
             "permissions": {"contents": "read", "packages": "write"},
-            "env": {"IMAGE_NAMESPACE": "ghcr.io/saadmrp1038/sieve"},
+            "env": {"IMAGE_NAMESPACE": IMAGE_NAMESPACE},
             "jobs": generate_controller_image_build_jobs(False),
         },
         "oracle-generation.yml": {
             "name": "Oracle Generation",
             "on": {"workflow_dispatch": None},
-            "env": {"IMAGE_NAMESPACE": "ghcr.io/sieve-project/action"},
+            "env": {"IMAGE_NAMESPACE": IMAGE_NAMESPACE},
             "jobs": generate_oracle_build_jobs(True),
         },
         "bug-reproduction.yml": {
             "name": "Bug Reproduction",
             "on": {"workflow_dispatch": None},
-            "env": {"IMAGE_NAMESPACE": "ghcr.io/sieve-project/action"},
+            "env": {"IMAGE_NAMESPACE": IMAGE_NAMESPACE},
             "jobs": generate_bug_reproduction_jobs(True),
         },
     }

@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       sieve-revision:
-        description: Full commit SHA in Saadmrp1038/sieve to execute
+        description: Full commit SHA in sieve-project/sieve to execute
         required: true
         type: string
       github-ref:
@@ -47,7 +47,7 @@ jobs:
           [[ "$INTEGRATION_REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@v6
         with:
-          repository: Saadmrp1038/sieve
+          repository: sieve-project/sieve
           ref: ${{ inputs.sieve-revision }}
           persist-credentials: false
       - uses: actions/checkout@v6

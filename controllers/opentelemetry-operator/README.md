@@ -31,7 +31,7 @@ owner references, status, workload readiness and the controller Pod identity.
 
 ## Write-denial cases
 
-Cases: `collectors-delete`. See [write denial](../../docs/write-denial.md).
+Cases: `collectors-delete`. See [write denial](../../docs/faults/write-denial.md).
 
 ## Running
 
@@ -42,3 +42,9 @@ uv run --locked sieve vanilla -c opentelemetry-operator -w cluster-ownership-han
 uv run --locked sieve learn -c opentelemetry-operator -w cluster-ownership-handoff --build-oracle -r REGISTRY
 uv run --locked sieve test -c opentelemetry-operator -p PLAN -r REGISTRY
 ```
+
+## Bugs found
+
+- [open-telemetry/opentelemetry-operator#5964](https://github.com/open-telemetry/opentelemetry-operator/issues/5964):
+  a recreated ClusterObservability reports Ready while Collectors still name the
+  deleted instance as owner (`cluster-ownership-handoff-blocked`).

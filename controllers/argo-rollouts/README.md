@@ -40,7 +40,7 @@ semantic checks.
 ## Write-denial cases
 
 Cases: `replicaset-create`, `active-service-update`. See
-[write denial](../../docs/write-denial.md).
+[write denial](../../docs/faults/write-denial.md).
 
 ## Running
 

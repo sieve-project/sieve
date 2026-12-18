@@ -89,30 +89,13 @@ Sieve owns cluster/build-helper cleanup and refuses a pre-existing `kind` cluste
 A host loss or forced kill can require inspection of saved ownership records;
 there is no unconditional shared-cluster deletion or daemon prune fallback.
 
-## On-demand GitHub workflow
+## Where to run it
 
-After the workflow is merged onto the default branch, dispatch
-[acceptance.yml](../.github/workflows/acceptance.yml) against the desired branch.
-It checks out and verifies the event's exact commit, runs the same command, then
-runs the offline verifier again and uploads raw evidence even on failure.
-It does not run on untrusted pull-request events. PR checks continue to run fast
-unit/contract tests and operator image builds; they do not claim live fault runs.
+Acceptance needs a Linux host with Docker and kind, and a full run takes about
+thirty minutes, so it is not part of pull request CI. PR checks run the unit and
+contract tests and build controller images; they do not run live faults. Run the
+suite by hand with the commands above before changing fault behavior, the
+coordinator or the instrumenter, and attach `verification.json` to the change.
 
-Provide a dedicated runner labeled `self-hosted`, `linux`, `x64`, and
-`sieve-acceptance` with compatible tools. Runner registration is an administrator
-step; this repository does not register a host or install a background service.
-With cache reuse, pass the absolute manifest path on that host. With
-`build-images=true`, the workflow builds a fresh manifest in the runner's temp
-directory. The replay has a two-hour job bound; opted-in image builds allow six
-hours for the six independently bounded builds and replay. Healthy full replays
-have taken about thirty minutes on the existing VM.
-
-```sh
-gh workflow run acceptance.yml --repo Saadmrp1038/sieve --ref main \
-  -f suite=full -f images-manifest=/absolute/path/acceptance-images.json
-```
-
-The workflow preserves Docker caches and uses minimal repository permissions.
-Only one acceptance job is active at a time, and a new dispatch does not cancel
-it. The CLI's existing host lock also protects individual experiments. Do not run other kind batches on the dedicated host
-while acceptance is executing.
+Do not run other kind clusters on the host while acceptance is running. The CLI
+refuses to start if a `kind` cluster already exists.

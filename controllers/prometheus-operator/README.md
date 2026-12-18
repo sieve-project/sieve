@@ -40,7 +40,7 @@ checks. A completed run can still have `semantic_status: failed`.
 
 Cases: `statefulset-create`, `statefulset-update`,
 `statefulset-update-forbidden`, `statefulset-update-and-create`. See
-[write denial](../../docs/write-denial.md).
+[write denial](../../docs/faults/write-denial.md).
 
 ## Running
 
@@ -56,6 +56,9 @@ uv run --locked sieve test -c prometheus-operator -p PLAN -r REGISTRY
 - [prometheus-operator#8960](https://github.com/prometheus-operator/prometheus-operator/issues/8960):
   a replacement Prometheus reports ready while its StatefulSet still belongs to
   the deleted resource (`owner-handoff-rejected`, `owner-handoff-finalizer`).
+- [prometheus-operator#8982](https://github.com/prometheus-operator/prometheus-operator/issues/8982):
+  a replacement Prometheus can report Available with zero replicas while the old
+  StatefulSet is terminating (`owner-handoff-finalizer`).
 - [prometheus-operator#9117](https://github.com/prometheus-operator/prometheus-operator/issues/9117):
   a StatefulSet update rejected by an admission policy can lead to the
   Prometheus resource being deleted (write-denial cases).

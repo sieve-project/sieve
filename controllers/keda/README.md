@@ -23,7 +23,7 @@ Pod identity.
 
 ## Write-denial cases
 
-Cases: `hpa-create`, `hpa-update`. See [write denial](../../docs/write-denial.md).
+Cases: `hpa-create`, `hpa-update`. See [write denial](../../docs/faults/write-denial.md).
 
 ## Running
 

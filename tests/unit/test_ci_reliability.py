@@ -98,7 +98,7 @@ def test_reusable_workflow_distinguishes_harness_and_integration_revisions():
         "${{ inputs.sieve-revision }}",
         "${{ inputs.github-ref }}",
     ]
-    assert checkouts[0]["with"]["repository"] == "Saadmrp1038/sieve"
+    assert checkouts[0]["with"]["repository"] == "sieve-project/sieve"
     assert all(step["with"]["persist-credentials"] == "false" for step in checkouts)
     assert steps[0]["name"] == "Validate immutable revision inputs"
 
@@ -147,25 +147,3 @@ def test_integration_path_cannot_escape_checkout(tmp_path, subdirectory):
     with pytest.raises(ValueError, match="subdirectory"):
         install_integration(tmp_path, tmp_path, "a" * 40, subdirectory, "example")
     assert not list(tmp_path.iterdir())
-
-
-def test_acceptance_is_manual_and_keeps_dispatch_source_and_failure_artifacts():
-    data = yaml.load(
-        (ROOT / ".github/workflows/acceptance.yml").read_text(), Loader=yaml.BaseLoader
-    )
-    assert set(data["on"]) == {"workflow_dispatch"}
-    job = data["jobs"]["acceptance"]
-    assert job["runs-on"] == ["self-hosted", "linux", "x64", "sieve-acceptance"]
-    assert job["env"]["EXPECTED_REVISION"] == "${{ github.sha }}"
-    assert job["steps"][0]["with"]["ref"] == "${{ github.sha }}"
-    assert any(
-        step.get("name") == "Independently verify saved results"
-        for step in job["steps"]
-    )
-    upload = next(
-        step
-        for step in job["steps"]
-        if step.get("uses", "").startswith("actions/upload-artifact@")
-    )
-    assert upload["if"] == "always()"
-    assert job["timeout-minutes"] == "${{ inputs.build-images && 360 || 120 }}"
