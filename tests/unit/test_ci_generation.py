@@ -11,7 +11,7 @@ from support import ROOT
 
 
 class WorkflowGenerationTests(unittest.TestCase):
-    def test_committed_workflows_match_generator_and_keep_all_build_modes(self):
+    def test_committed_workflows_match_generator(self):
         original = Path.cwd()
         with tempfile.TemporaryDirectory() as directory:
             try:
@@ -25,25 +25,26 @@ class WorkflowGenerationTests(unittest.TestCase):
                         yaml.safe_load((ROOT / path).read_text()),
                         str(path),
                     )
-                regression = yaml.safe_load(
-                    (workflows / "regression-testing.yml").read_text()
+                builds = yaml.safe_load(
+                    (workflows / "instrumented-builds.yml").read_text()
                 )
-                self.assertEqual(set(regression["jobs"]), set(ci.operators_for_CI))
-                for name, job in regression["jobs"].items():
+                self.assertEqual(list(builds["jobs"]), list(ci.BUILD_CHECK_OPERATORS))
+                paths = builds["on"]["pull_request"]["paths"]
+                self.assertIn(".github/workflows/instrumented-builds.yml", paths)
+                self.assertIn("go/**", paths)
+                for name, job in builds["jobs"].items():
                     with self.subTest(operator=name):
-                        builds = [
-                            step["name"]
-                            for step in job["steps"]
-                            if step.get("name", "").startswith("Build Image - ")
-                        ]
+                        self.assertTrue((ROOT / "controllers" / name).is_dir())
+                        steps = [step.get("name", "") for step in job["steps"]]
                         self.assertEqual(
-                            builds,
-                            [
-                                "Build Image - learn",
-                                "Build Image - test",
-                                "Build Image - vanilla",
-                            ],
+                            [s for s in steps if s.startswith("Build Image - ")],
+                            ["Build Image - learn", "Build Image - test"],
                         )
+                        self.assertNotIn("Install Kind", steps)
+                        self.assertNotIn("Setup GitHub Package Registry", steps)
+                        upload = job["steps"][-1]
+                        self.assertEqual(upload["if"], "failure()")
+                        self.assertTrue(upload["with"]["include-hidden-files"])
             finally:
                 os.chdir(original)
 

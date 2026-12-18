@@ -40,47 +40,81 @@ operators_for_CI: dict[str, list[str]] = {
 }
 
 
-def job_template(self_hosted: bool) -> Workflow:
-    return {
-        "runs-on": "self-hosted" if self_hosted else "ubuntu-22.04",
-        "env": {
-            "GOPATH": "/home/runner/go",
-            "KUBECONFIG": "/home/runner/.kube/config",
-            "EXPECTED_REVISION": "${{ github.event.pull_request.head.sha || github.sha }}",
+# Operators whose instrumented images are compiled on every pull request that
+# can change a build. They span the client-go versions Sieve instruments.
+BUILD_CHECK_OPERATORS = (
+    "cassandra-operator",  # client-go from 2019, before Go modules
+    "zookeeper-operator",  # v0.17
+    "rabbitmq-operator",  # v0.20
+    "cert-manager",  # v0.36
+    "keda",  # v0.36
+    "external-secrets",  # v0.37
+    "prometheus-operator",  # v0.37
+)
+
+# Only these paths can change how an operator is instrumented or built.
+BUILD_PATHS = [
+    "go/**",
+    "go.work",
+    "go.work.sum",
+    "src/sieve_tool/build/**",
+    "src/sieve_tool/config.py",
+    "src/sieve_tool/constants.py",
+    "src/sieve_tool/paths.py",
+    "src/sieve_tool/process.py",
+    "src/sieve_tool/resources/**",
+    "src/sieve_tool/devtools/ci.py",
+    "controllers/*/build/**",
+    "controllers/*/config.json",
+    "pyproject.toml",
+    "uv.lock",
+    ".github/workflows/instrumented-builds.yml",
+]
+
+
+def job_template(self_hosted: bool, *, cluster: bool = True) -> Workflow:
+    """Checkout and toolchain setup; ``cluster`` adds what runs need beyond builds."""
+    steps: list[Workflow] = [
+        {
+            "uses": "actions/checkout@v6",
+            "with": {
+                "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+                "persist-credentials": False,
+            },
         },
-        "steps": [
-            {
-                "uses": "actions/checkout@v6",
-                "with": {
-                    "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-                    "persist-credentials": False,
-                },
+        {
+            "name": "Setup Go environment",
+            "uses": "actions/setup-go@v6",
+            "with": {
+                "go-version-file": "go.work",
+                "cache-dependency-path": "**/go.sum",
             },
-            {
-                "name": "Setup Go environment",
-                "uses": "actions/setup-go@v6",
-                "with": {
-                    "go-version-file": "go.work",
-                    "cache-dependency-path": "**/go.sum",
-                },
-            },
-            {
-                "name": "Install uv",
-                "uses": "astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e",  # v10.3.2
-                "with": {"enable-cache": True, "cache-dependency-glob": "uv.lock"},
-            },
+        },
+        {
+            "name": "Install uv",
+            "uses": "astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e",  # v10.3.2
+            "with": {"enable-cache": True, "cache-dependency-glob": "uv.lock"},
+        },
+    ]
+    if cluster:
+        steps.append(
             {
                 "name": "Setup GitHub Package Registry",
                 "run": 'echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin',
-            },
-            {
-                "name": "Install locked Python environment",
-                "run": "uv sync --locked --no-dev",
-            },
-            {
-                "name": "Verify tested revision",
-                "run": 'uv run --locked --no-dev sieve ci verify-revision --expected "$EXPECTED_REVISION"',
-            },
+            }
+        )
+    steps += [
+        {
+            "name": "Install locked Python environment",
+            "run": "uv sync --locked --no-dev",
+        },
+        {
+            "name": "Verify tested revision",
+            "run": 'uv run --locked --no-dev sieve ci verify-revision --expected "$EXPECTED_REVISION"',
+        },
+    ]
+    if cluster:
+        steps += [
             {
                 "name": "Install Kind",
                 "run": 'GO111MODULE="on" go install sigs.k8s.io/kind@v0.33.0\nkind',
@@ -94,7 +128,15 @@ def job_template(self_hosted: bool) -> Workflow:
                 "run": "mkdir -p configs\n"
                 + "printf '%s\\n' '{\"workload_conditional_wait_timeout\": 1000}' > configs/local.json",
             },
-        ],
+        ]
+    return {
+        "runs-on": "self-hosted" if self_hosted else "ubuntu-22.04",
+        "env": {
+            "GOPATH": "/home/runner/go",
+            "KUBECONFIG": "/home/runner/.kube/config",
+            "EXPECTED_REVISION": "${{ github.event.pull_request.head.sha || github.sha }}",
+        },
+        "steps": steps,
     }
 
 
@@ -178,23 +220,30 @@ def generate_bug_reproduction_jobs(self_hosted: bool) -> dict[str, Workflow]:
     return jobs
 
 
-def generate_test_jobs(self_hosted: bool) -> dict[str, Workflow]:
+def generate_build_check_jobs() -> dict[str, Workflow]:
+    """Compile learn and test images; nothing is pushed or run."""
     jobs = {}
-    for operator in operators_for_CI:
-        job = job_template(self_hosted)
-        build_modes = [
-            RunMode.LEARN,
-            RunMode.TEST,
-            RunMode.VANILLA,
-        ]
-        build_image = [
+    for operator in BUILD_CHECK_OPERATORS:
+        job = job_template(False, cluster=False)
+        job["steps"].extend(
             {
                 "name": f"Build Image - {mode}",
                 "run": f"uv run --locked --no-dev sieve build -c {operator} -m {mode} -r $IMAGE_NAMESPACE",
             }
-            for mode in build_modes
-        ]
-        job["steps"].extend(build_image)
+            for mode in (RunMode.LEARN, RunMode.TEST)
+        )
+        job["steps"].append(
+            {
+                "uses": "actions/upload-artifact@v4",
+                "if": "failure()",
+                "with": {
+                    "name": f"build-logs-{operator}",
+                    "path": ".cache/commands",
+                    "if-no-files-found": "ignore",
+                    "include-hidden-files": True,
+                },
+            }
+        )
         jobs[operator] = job
     return jobs
 
@@ -206,11 +255,15 @@ IMAGE_NAMESPACE = "ghcr.io/sieve-project/action"
 
 def workflow_definitions() -> dict[str, Workflow]:
     return {
-        "regression-testing.yml": {
-            "name": "Regression Testing",
-            "on": {"pull_request": None, "workflow_dispatch": None},
+        "instrumented-builds.yml": {
+            "name": "Instrumented builds",
+            "on": {
+                "pull_request": {"paths": BUILD_PATHS},
+                "workflow_dispatch": None,
+            },
+            "permissions": {"contents": "read"},
             "env": {"IMAGE_NAMESPACE": IMAGE_NAMESPACE},
-            "jobs": generate_test_jobs(False),
+            "jobs": generate_build_check_jobs(),
         },
         "example-controller-image-build.yml": {
             "name": "Controller Image Build",

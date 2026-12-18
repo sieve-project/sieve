@@ -124,6 +124,11 @@ import order, Ruff enforces:
 Suppress one line at a time, with its code and a reason. File-wide exemptions
 live in `pyproject.toml` with a comment.
 
+Pull requests that touch the build path also run the instrumented builds
+workflow. It compiles learn and test images for the operators in
+`BUILD_CHECK_OPERATORS` (`sieve_tool.devtools.ci`), which span the client-go
+versions Sieve instruments. Nothing is pushed or run there.
+
 A controller's scaffold intentionally has unfinished repository/version fields.
 Fill those fields before loading or building the profile. Controller settings
 and workload-specific policies are validated, including nested fields.

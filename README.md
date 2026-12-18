@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/License-BSD%202--Clause-green.svg)](https://opensource.org/licenses/BSD-2-Clause)
 [![Unit Tests](https://github.com/sieve-project/sieve/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/sieve-project/sieve/actions/workflows/unit-tests.yml)
-[![Regression Testing](https://github.com/sieve-project/sieve/actions/workflows/regression-testing.yml/badge.svg)](https://github.com/sieve-project/sieve/actions/workflows/regression-testing.yml)
+[![Instrumented Builds](https://github.com/sieve-project/sieve/actions/workflows/instrumented-builds.yml/badge.svg)](https://github.com/sieve-project/sieve/actions/workflows/instrumented-builds.yml)
 [![Kind Image Build](https://github.com/sieve-project/sieve/actions/workflows/kind-image-build.yml/badge.svg)](https://github.com/sieve-project/sieve/actions/workflows/kind-image-build.yml)
 [![Controller Image Build](https://github.com/sieve-project/sieve/actions/workflows/example-controller-image-build.yml/badge.svg)](https://github.com/sieve-project/sieve/actions/workflows/example-controller-image-build.yml)
 
