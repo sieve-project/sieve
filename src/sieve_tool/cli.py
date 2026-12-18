@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from sieve_tool.paths import find_repository, repository
+from sieve_tool.paths import cache_path, find_repository, repository
 from sieve_tool.process import Cancelled, ProcessError, cancellation_signals, execution
 
 
@@ -250,11 +250,11 @@ def _main(argv=None):
         if getattr(arguments, "output", None) is not None:
             arguments.output = arguments.output.expanduser().resolve()
         with repository(root):
-            from sieve_tool.common.config import get_common_config
+            from sieve_tool.config import get_common_config
 
             common = get_common_config(arguments.config)
             with execution(
-                common.process_timeouts, root / ".cache/commands" / uuid4().hex
+                common.process_timeouts, cache_path("commands", uuid4().hex)
             ):
                 return _dispatch(arguments, root, common)
     except (ValueError, OSError) as error:
@@ -275,7 +275,7 @@ def _write_new_json(path: Path, value: object) -> None:
 
 def _metadata(arguments) -> int:
     if arguments.operation == "plan":
-        from sieve_tool.testing.metadata_explorer import freeze
+        from sieve_tool.workloads.metadata.explorer import freeze
 
         controllers = arguments.controllers
         freeze(
@@ -285,7 +285,7 @@ def _metadata(arguments) -> int:
         )
         return 0
     if arguments.operation == "report":
-        from sieve_tool.testing.metadata_explorer import report
+        from sieve_tool.workloads.metadata.explorer import report
 
         try:
             result = report(arguments.exploration, arguments.case)
@@ -294,11 +294,11 @@ def _metadata(arguments) -> int:
         _write_new_json(arguments.output, result)
         return 0
     if arguments.operation == "summary":
-        from sieve_tool.testing.sequence_report import summarize
+        from sieve_tool.workloads.metadata.summary import summarize
 
         _write_new_json(arguments.output, summarize(arguments.case))
         return 0
-    from sieve_tool.testing.sequence_coverage import review
+    from sieve_tool.workloads.metadata.coverage import review
 
     coverage = review(arguments.trace, arguments.observations)
     _write_new_json(arguments.output, coverage)
@@ -306,7 +306,7 @@ def _metadata(arguments) -> int:
 
 
 def _dispatch(arguments, root, common):
-    from sieve_tool.common.config import load_controller_config
+    from sieve_tool.config import load_controller_config
 
     registry = getattr(arguments, "registry", None) or common.container_registry
     if arguments.command == "build":
@@ -407,14 +407,14 @@ def _dispatch(arguments, root, common):
             common,
         )
     if arguments.command == "report":
-        from sieve_tool.report import proof_report, report
+        from sieve_tool.reporting.report import proof_report, report
 
         if arguments.plans is not None and not arguments.proofs:
             raise ValueError("--plans requires --proofs")
         if arguments.json and not arguments.write_denial:
             raise ValueError("--json requires --write-denial")
         if arguments.write_denial:
-            from sieve_tool.testing.write_catalog import print_report
+            from sieve_tool.workloads.write_catalog import print_report
 
             return print_report(
                 arguments.results or root / "runs/vanilla", arguments.json
@@ -465,12 +465,12 @@ def _dispatch(arguments, root, common):
             print(json.dumps({k: v for k, v in report.items() if k != "tests"}))
         return 0
     if arguments.command == "ci":
-        from sieve_tool.ci import generate_workflows
+        from sieve_tool.devtools.ci import generate_workflows
 
         if arguments.operation == "generate":
             generate_workflows(root / ".github/workflows")
         elif arguments.operation == "install-integration":
-            from sieve_tool.revisions import install_integration
+            from sieve_tool.devtools.revisions import install_integration
 
             install_integration(
                 root,
@@ -480,7 +480,7 @@ def _dispatch(arguments, root, common):
                 arguments.controller,
             )
         else:
-            from sieve_tool.revisions import verify_revision
+            from sieve_tool.devtools.revisions import verify_revision
 
             source = verify_revision(arguments.checkout or root, arguments.expected)
             if arguments.output is not None:
@@ -491,12 +491,12 @@ def _dispatch(arguments, root, common):
         return 0
     if arguments.command == "check-plans":
         if arguments.plans is not None or arguments.trace is not None:
-            from sieve_tool.plan_check import diagnose
+            from sieve_tool.reporting.plan_check import diagnose
 
             if arguments.plans is None or arguments.trace is None:
                 raise ValueError("--plans and --trace must be supplied together")
             return diagnose(arguments.plans, arguments.trace)
-        from sieve_tool.plan_check import check
+        from sieve_tool.reporting.plan_check import check
 
         return check(root)
     raise ValueError(f"Unsupported command: {arguments.command}")

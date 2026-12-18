@@ -88,19 +88,6 @@ def after_reproducing_cassandra_operator_indirect_1():
     )
 
 
-manifest_map = {
-    "cass-operator": "controllers/cass-operator/",
-    "cassandra-operator": "controllers/cassandra-operator/",
-    "casskop-operator": "controllers/casskop-operator/",
-    "elastic-operator": "controllers/elastic-operator/",
-    "mongodb-operator": "controllers/mongodb-operator/",
-    "nifikop-operator": "controllers/nifikop-operator/",
-    "rabbitmq-operator": "controllers/rabbitmq-operator/",
-    "xtradb-operator": "controllers/xtradb-operator/",
-    "yugabyte-operator": "controllers/yugabyte-operator/",
-    "zookeeper-operator": "controllers/zookeeper-operator/",
-}
-
 reprod_map = {
     "cass-operator": {
         "intermediate-state-1": ["recreate", "cass-operator-intermediate-state-1.yaml"],

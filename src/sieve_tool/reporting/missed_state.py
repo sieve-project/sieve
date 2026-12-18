@@ -12,8 +12,8 @@ from sieve_tool.plans import (
     ResumeControllerAction,
     StateMatchCondition,
 )
-from sieve_tool.testing.updates import contains_state, read_updates
 from sieve_tool.trace import Marker, TraceError, iter_records
+from sieve_tool.workloads.updates import contains_state, read_updates
 
 
 @dataclass(frozen=True)

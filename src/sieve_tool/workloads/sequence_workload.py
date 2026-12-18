@@ -12,13 +12,17 @@ from typing import Any, Protocol
 
 from sieve_tool.plans import write_plan
 from sieve_tool.process import deadline, execution
-from sieve_tool.testing.child_repair import Resource, Wait, get, kubectl
-from sieve_tool.testing.semantic import (
+from sieve_tool.workloads.child_repair import Resource, Wait, get, kubectl
+from sieve_tool.workloads.semantic import (
     LatestStateMonitor,
     SemanticVerdict,
     StabilityWindow,
 )
-from sieve_tool.testing.sequences import PHASE_LABEL, bounded_sequences, sequence_plans
+from sieve_tool.workloads.sequences import (
+    PHASE_LABEL,
+    bounded_sequences,
+    sequence_plans,
+)
 
 
 class SemanticViolation(RuntimeError):

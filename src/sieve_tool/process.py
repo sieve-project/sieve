@@ -57,7 +57,7 @@ def validate_timeouts(overrides: object) -> dict[str, int | float]:
 def settings():
     current = _settings.get()
     if current is None:
-        from sieve_tool.common.config import get_common_config
+        from sieve_tool.config import get_common_config
 
         current = (
             validate_timeouts(get_common_config().process_timeouts),

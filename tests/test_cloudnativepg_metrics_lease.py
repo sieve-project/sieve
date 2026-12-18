@@ -320,7 +320,7 @@ def test_rejects_non_positive_or_non_finite_limits(tmp_path, value):
 
 
 def test_profile_registers_the_workload_on_an_affected_subject():
-    from sieve_tool.common.config import load_controller_config
+    from sieve_tool.config import load_controller_config
 
     config = load_controller_config(ROOT / "controllers/cloudnative-pg")
 
@@ -336,7 +336,7 @@ def test_profile_registers_the_workload_on_an_affected_subject():
 def test_release_profile_builds_v1_30_2_with_the_shared_workload():
     import yaml
 
-    from sieve_tool.common.config import load_controller_config
+    from sieve_tool.config import load_controller_config
 
     profile = ROOT / "controllers/cloudnative-pg-v1.30.2"
     config = load_controller_config(profile)

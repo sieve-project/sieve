@@ -3,8 +3,8 @@
 from copy import deepcopy
 from typing import Literal
 
-from sieve_tool.testing.child_repair import Resource
-from sieve_tool.testing.semantic import SemanticVerdict
+from sieve_tool.workloads.child_repair import Resource
+from sieve_tool.workloads.semantic import SemanticVerdict
 
 
 class PruneRecoveryMonitor:

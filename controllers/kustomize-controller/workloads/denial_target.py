@@ -14,8 +14,8 @@ from partial_apply import archive
 from workload import OWNER
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.child_repair import ready
-from sieve_tool.testing.write_denial import OperatorRef, wait_until
+from sieve_tool.workloads.child_repair import ready
+from sieve_tool.workloads.write_denial import OperatorRef, wait_until
 
 NAMESPACE = "default"
 PARENT = "sieve-denial"

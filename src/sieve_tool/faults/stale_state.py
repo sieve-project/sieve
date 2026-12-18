@@ -7,8 +7,9 @@ from sieve_tool.analysis.event_graph import (
     EventVertex,
     event_vertices_connected,
 )
-from sieve_tool.common.common import TestContext, bcolors, cprint
-from sieve_tool.common.event_delta import same_key
+from sieve_tool.console import Color, cprint
+from sieve_tool.context import TestContext
+from sieve_tool.event_delta import same_key
 from sieve_tool.events import (
     ALLOWED_ERROR_TYPE,
     ControllerHear,
@@ -316,9 +317,7 @@ def stale_state_analysis(
             after_p2_spec_number += 1
             final_spec_number += 1
 
-    cprint(
-        "Generated {} stale-state test plan(s) in {}".format(i, path), bcolors.OKGREEN
-    )
+    cprint("Generated {} stale-state test plan(s) in {}".format(i, path), Color.OKGREEN)
     return (
         baseline_spec_number,
         after_p1_spec_number,

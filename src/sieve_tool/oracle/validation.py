@@ -4,7 +4,7 @@ from collections import Counter
 from io import StringIO
 
 from sieve_tool.oracle.artifacts import WorkloadOutcome
-from sieve_tool.oracle.checker_common import generate_alarm
+from sieve_tool.oracle.common import generate_alarm
 from sieve_tool.plans import FaultPlan, PauseControllerAction
 
 

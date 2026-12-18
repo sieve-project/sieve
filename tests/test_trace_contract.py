@@ -13,7 +13,7 @@ from sieve_tool.analysis.analyze import (
     generate_test_plans,
 )
 from sieve_tool.analysis.trace import assemble_trace
-from sieve_tool.common.config import get_common_config, load_controller_config
+from sieve_tool.config import get_common_config, load_controller_config
 from sieve_tool.trace import read_trace
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -4,8 +4,12 @@ import base64
 
 from updates import VALUES, setup
 
-from sieve_tool.testing.child_repair import Resource, Wait, get, ready
-from sieve_tool.testing.sequence_workload import SequenceObservation, SequenceState, run
+from sieve_tool.workloads.child_repair import Resource, Wait, get, ready
+from sieve_tool.workloads.sequence_workload import (
+    SequenceObservation,
+    SequenceState,
+    run,
+)
 
 
 class ExternalSecretSequences:

@@ -4,7 +4,9 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from sieve_tool.common.common import TestContext, bcolors, cprint, sieve_modes
+from sieve_tool.console import Color, cprint
+from sieve_tool.constants import RunMode
+from sieve_tool.context import TestContext
 from sieve_tool.oracle.artifacts import (
     read_digest,
     read_family,
@@ -12,7 +14,8 @@ from sieve_tool.oracle.artifacts import (
     read_outcome,
     read_state,
 )
-from sieve_tool.oracle.customized_safety_checker import customized_safety_checker_suites
+from sieve_tool.oracle.common import ComparisonPolicy
+from sieve_tool.oracle.custom_checkers import customized_safety_checker_suites
 from sieve_tool.oracle.learning import (
     canonicalize_controller_related_list,
     canonicalize_history_digest,
@@ -24,7 +27,7 @@ from sieve_tool.oracle.liveness_checker import (
     generate_state,
     generate_state_mask,
 )
-from sieve_tool.oracle.policy import ComparisonPolicy
+from sieve_tool.oracle.results import TestResult
 from sieve_tool.oracle.safety_checker import (
     apply_safety_checker,
     compare_history_digests,
@@ -37,7 +40,6 @@ from sieve_tool.oracle.validation import (
     workload_error_checker,
 )
 from sieve_tool.plans import FaultPlan, PauseControllerAction, parse_plan
-from sieve_tool.results import TestResult
 from sieve_tool.trace import iter_api_events
 
 
@@ -47,7 +49,7 @@ def _save(directory: str | Path, name: str, value: object) -> None:
 
 
 def save_history(test_context: TestContext) -> None:
-    cprint("Generating state update summary...", bcolors.OKGREEN)
+    cprint("Generating state update summary...", Color.OKGREEN)
     path = Path(test_context.result_dir) / "apiserver1.log"
     _save(
         test_context.result_dir, "history.json", generate_history(iter_api_events(path))
@@ -60,7 +62,7 @@ def save_history(test_context: TestContext) -> None:
 
 
 def save_state(test_context: TestContext) -> None:
-    cprint("Generating end state...", bcolors.OKGREEN)
+    cprint("Generating end state...", Color.OKGREEN)
     state = generate_state(
         iter_api_events(Path(test_context.result_dir) / "apiserver1.log")
     )
@@ -68,7 +70,7 @@ def save_state(test_context: TestContext) -> None:
 
 
 def save_controller_related_object_list(test_context: TestContext) -> None:
-    cprint("Generating controller family list...", bcolors.OKGREEN)
+    cprint("Generating controller family list...", Color.OKGREEN)
     family = generate_controller_related_list(
         iter_api_events(Path(test_context.result_dir) / "apiserver1.log")
     )
@@ -78,25 +80,25 @@ def save_controller_related_object_list(test_context: TestContext) -> None:
 def create_differential_oracles(test_context: TestContext) -> None:
     if not test_context.common_config.update_oracle_file_enabled:
         return
-    assert test_context.mode == sieve_modes.LEARN and test_context.build_oracle
+    assert test_context.mode == RunMode.LEARN and test_context.build_oracle
     second = Path(test_context.result_dir)
     first = second.with_name("learn_prev")
-    cprint("Generating canonicalized state update summary...", bcolors.OKGREEN)
+    cprint("Generating canonicalized state update summary...", Color.OKGREEN)
     digest = canonicalize_history_digest(
         read_digest(first / "event.json"), read_digest(second / "event.json")
     )
     _save(test_context.oracle_dir, "event.json", digest)
-    cprint("Generating canonicalized end state...", bcolors.OKGREEN)
+    cprint("Generating canonicalized end state...", Color.OKGREEN)
     state = second_pass_learn_trim(
         read_state(first / "state.json"), read_state(second / "state.json")
     )
     _save(test_context.oracle_dir, "state.json", state)
     cprint(
         "Generating canonicalized state mask (for generating test plans)...",
-        bcolors.OKGREEN,
+        Color.OKGREEN,
     )
     _save(test_context.oracle_dir, "mask.json", generate_state_mask(state))
-    cprint("Copying controller family to the oracle dir...", bcolors.OKGREEN)
+    cprint("Copying controller family to the oracle dir...", Color.OKGREEN)
     family = canonicalize_controller_related_list(
         read_family(first / "controller_family.json"),
         read_family(second / "controller_family.json"),
@@ -121,7 +123,7 @@ def validate_run(
         read_outcome(outcome) if outcome.is_file() else None,
     )
     if require_missed_state:
-        from sieve_tool.acceptance.missed_state import verify_missed_state
+        from sieve_tool.reporting.missed_state import verify_missed_state
 
         if plan is None:
             raise ValueError("missed-state validation requires a plan")

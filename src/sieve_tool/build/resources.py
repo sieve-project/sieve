@@ -20,7 +20,7 @@ def docker_build_scope():
     owner = uuid4().hex
     root = settings()[1] / ("docker-" + owner)
     root.mkdir(parents=True)
-    shutil.copy(Path(__file__).parents[1] / "docker_proxy.py", root / "proxy.py")
+    shutil.copy(Path(__file__).parent / "docker_proxy.py", root / "proxy.py")
     wrapper = root / "docker"
     wrapper.write_text(
         "#!/bin/sh\nexec "

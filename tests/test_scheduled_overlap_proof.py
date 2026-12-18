@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from sieve_tool.fault_proofs import audit_fault
+from sieve_tool.oracle.results import TestResult as RunResult
 from sieve_tool.plans import parse_plan
-from sieve_tool.results import TestResult as RunResult
+from sieve_tool.reporting.fault_proofs import audit_fault
 from tests.test_sequence_coverage import overlap_trace as overlap_trace
 
 

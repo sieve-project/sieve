@@ -64,7 +64,7 @@ relative to the caller. Commands restore the caller's working directory even
 when setup fails.
 
 `./format.sh` formats Python with Ruff; `./format.sh --check` checks it.
-Regenerate the four generated workflows after changing `sieve_tool.ci`:
+Regenerate the four generated workflows after changing `sieve_tool.devtools.ci`:
 
 ```sh
 uv run --locked sieve ci generate

@@ -342,8 +342,11 @@ class FaultPlan(PlanModel):
             and self.workload.startswith("metadata-")
             and "-at-" in self.workload
         ):
-            from sieve_tool.common.config import metadata_subjects
-            from sieve_tool.testing.metadata_cases import case_for_workload, subject_key
+            from sieve_tool.config import metadata_subjects
+            from sieve_tool.workloads.metadata.cases import (
+                case_for_workload,
+                subject_key,
+            )
 
             resource = self.delivery_overlap.resource_key.split("/")[0]
             operator = next(

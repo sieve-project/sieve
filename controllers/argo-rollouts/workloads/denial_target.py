@@ -22,7 +22,7 @@ from workload import (
 )
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.write_denial import OperatorRef
+from sieve_tool.workloads.write_denial import OperatorRef
 
 NAMESPACE = "default"
 

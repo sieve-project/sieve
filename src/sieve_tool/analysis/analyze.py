@@ -9,11 +9,8 @@ from sieve_tool.analysis.event_graph import (
     WriteEvent,
 )
 from sieve_tool.analysis.trace import assemble_trace
-from sieve_tool.common.common import (
-    TestContext,
-    rmtree_if_exists,
-    sieve_built_in_test_patterns,
-)
+from sieve_tool.constants import FaultPattern
+from sieve_tool.context import TestContext
 from sieve_tool.events import (
     HEAR_READ_FILTER_FLAG,
     ControllerHear,
@@ -25,6 +22,7 @@ from sieve_tool.faults.intermediate_state import intermediate_state_analysis
 from sieve_tool.faults.stale_state import stale_state_analysis
 from sieve_tool.faults.unobserved_state import unobserved_state_analysis
 from sieve_tool.oracle.artifacts import read_mask
+from sieve_tool.paths import rmtree_if_exists
 from sieve_tool.trace import read_trace
 
 type HearWritePair = tuple[EventVertex[ControllerHear], EventVertex[WriteEvent]]
@@ -156,13 +154,13 @@ def generate_test_plans(
     generated_config_dir = os.path.join(log_dir, analysis_mode)
     rmtree_if_exists(generated_config_dir)
     os.makedirs(generated_config_dir)
-    if analysis_mode == sieve_built_in_test_patterns.STALE_STATE:
+    if analysis_mode == FaultPattern.STALE_STATE:
         return stale_state_analysis(event_graph, generated_config_dir, test_context)
-    elif analysis_mode == sieve_built_in_test_patterns.UNOBSERVED_STATE:
+    elif analysis_mode == FaultPattern.UNOBSERVED_STATE:
         return unobserved_state_analysis(
             event_graph, generated_config_dir, test_context
         )
-    elif analysis_mode == sieve_built_in_test_patterns.INTERMEDIATE_STATE:
+    elif analysis_mode == FaultPattern.INTERMEDIATE_STATE:
         return intermediate_state_analysis(
             event_graph, generated_config_dir, test_context
         )
@@ -200,9 +198,9 @@ def generate_test_plans_from_learn_run(
         "test": test_context.test_workload,
     }
     for analysis_mode in [
-        sieve_built_in_test_patterns.STALE_STATE,
-        sieve_built_in_test_patterns.UNOBSERVED_STATE,
-        sieve_built_in_test_patterns.INTERMEDIATE_STATE,
+        FaultPattern.STALE_STATE,
+        FaultPattern.UNOBSERVED_STATE,
+        FaultPattern.INTERMEDIATE_STATE,
     ]:
         (
             baseline_spec_number,

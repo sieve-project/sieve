@@ -23,7 +23,7 @@ import pytest
 def test_rejected_prune_stays_tracked_and_recovers_without_deleting_policy_controls(
     phase, change, expired, expected, reason
 ):
-    from sieve_tool.testing.pruning import PruneRecoveryMonitor
+    from sieve_tool.workloads.pruning import PruneRecoveryMonitor
 
     parent = {
         "metadata": {"uid": "parent-1", "generation": 1},

@@ -30,7 +30,7 @@ def latest(request):
 
 
 def test_latest_owned_ready_value_satisfies_the_monitor_for_both_operators(latest):
-    from sieve_tool.testing.semantic import LatestStateMonitor
+    from sieve_tool.workloads.semantic import LatestStateMonitor
 
     parent, child = latest
     monitor = LatestStateMonitor(accepted=parent, expected_value="b")
@@ -46,7 +46,7 @@ def test_latest_owned_ready_value_satisfies_the_monitor_for_both_operators(lates
 
 
 def test_replacement_parent_cannot_inherit_the_old_inputs_success(latest):
-    from sieve_tool.testing.semantic import LatestStateMonitor
+    from sieve_tool.workloads.semantic import LatestStateMonitor
 
     parent, child = latest
     monitor = LatestStateMonitor(accepted=parent, expected_value="b")
@@ -64,7 +64,7 @@ def test_replacement_parent_cannot_inherit_the_old_inputs_success(latest):
     [("uid", "other"), ("kind", "Other"), ("name", "other"), ("controller", False)],
 )
 def test_child_must_be_controlled_by_the_accepted_parent(latest, field, value):
-    from sieve_tool.testing.semantic import LatestStateMonitor
+    from sieve_tool.workloads.semantic import LatestStateMonitor
 
     parent, child = latest
     child["metadata"]["ownerReferences"][0][field] = value
@@ -81,7 +81,7 @@ def test_child_must_be_controlled_by_the_accepted_parent(latest, field, value):
 def test_incomplete_reconciliation_is_pending_not_a_passing_or_failed_property(
     latest, observation
 ):
-    from sieve_tool.testing.semantic import LatestStateMonitor
+    from sieve_tool.workloads.semantic import LatestStateMonitor
 
     parent, child = latest
     verdict = LatestStateMonitor(accepted=parent, expected_value="b").observe(
@@ -94,7 +94,7 @@ def test_incomplete_reconciliation_is_pending_not_a_passing_or_failed_property(
 
 
 def test_current_ready_cannot_hide_an_old_effective_value(latest):
-    from sieve_tool.testing.semantic import LatestStateMonitor
+    from sieve_tool.workloads.semantic import LatestStateMonitor
 
     parent, child = latest
     verdict = LatestStateMonitor(accepted=parent, expected_value="b").observe(
@@ -106,7 +106,7 @@ def test_current_ready_cannot_hide_an_old_effective_value(latest):
 
 @pytest.mark.parametrize("changed", ["generation", "spec"])
 def test_observed_parent_must_match_the_latest_accepted_input(latest, changed):
-    from sieve_tool.testing.semantic import LatestStateMonitor
+    from sieve_tool.workloads.semantic import LatestStateMonitor
 
     parent, child = latest
     observed = copy.deepcopy(parent)
@@ -122,7 +122,7 @@ def test_observed_parent_must_match_the_latest_accepted_input(latest, changed):
 
 
 def test_stability_requires_an_uninterrupted_interval_of_satisfied_observations():
-    from sieve_tool.testing.semantic import SemanticVerdict, StabilityWindow
+    from sieve_tool.workloads.semantic import SemanticVerdict, StabilityWindow
 
     window = StabilityWindow(seconds=2)
     healthy = SemanticVerdict("satisfied")
@@ -135,14 +135,14 @@ def test_stability_requires_an_uninterrupted_interval_of_satisfied_observations(
 
 @pytest.mark.parametrize("seconds", [-1, float("inf"), float("nan"), True])
 def test_stability_rejects_invalid_durations(seconds):
-    from sieve_tool.testing.semantic import StabilityWindow
+    from sieve_tool.workloads.semantic import StabilityWindow
 
     with pytest.raises(ValueError, match="duration"):
         StabilityWindow(seconds=seconds)
 
 
 def test_a_replacement_controller_starts_a_fresh_stability_interval():
-    from sieve_tool.testing.semantic import SemanticVerdict, StabilityWindow
+    from sieve_tool.workloads.semantic import SemanticVerdict, StabilityWindow
 
     window = StabilityWindow(seconds=2)
     healthy = SemanticVerdict("satisfied")
@@ -160,7 +160,7 @@ def test_a_replacement_controller_starts_a_fresh_stability_interval():
 def test_cleanup_waits_for_removed_managed_entry_and_preserves_unrelated_entries(
     channel,
 ):
-    from sieve_tool.testing.semantic import MetadataCleanupMonitor
+    from sieve_tool.workloads.semantic import MetadataCleanupMonitor
 
     monitor = MetadataCleanupMonitor(
         expected={channel: {"sieve.testing/keep": "retained"}},
@@ -186,7 +186,7 @@ def test_cleanup_waits_for_removed_managed_entry_and_preserves_unrelated_entries
 
 
 def test_history_equivalence_compares_managed_semantics_across_fresh_identities(latest):
-    from sieve_tool.testing.semantic import HistoryEquivalenceMonitor
+    from sieve_tool.workloads.semantic import HistoryEquivalenceMonitor
 
     reference_parent, reference_child = latest
     reference_child["metadata"]["labels"] = {"keep": "retained", "unmanaged": "a"}
@@ -227,7 +227,7 @@ def test_history_equivalence_compares_managed_semantics_across_fresh_identities(
 
 
 def test_cleanup_monitor_rejects_conflicting_presence_and_absence_obligations():
-    from sieve_tool.testing.semantic import MetadataCleanupMonitor
+    from sieve_tool.workloads.semantic import MetadataCleanupMonitor
 
     with pytest.raises(ValueError, match="conflicting"):
         MetadataCleanupMonitor(

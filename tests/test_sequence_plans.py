@@ -18,7 +18,7 @@ from sieve_tool.plans import RestartControllerAction, StateMatchCondition
 def test_restart_follows_receipt_of_the_first_generated_update(
     operator, parent_key, selected
 ):
-    from sieve_tool.testing.sequences import sequence_plans
+    from sieve_tool.workloads.sequences import sequence_plans
 
     plans = sequence_plans(
         controller_label=operator, parent_key=parent_key, selected=selected

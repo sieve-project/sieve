@@ -7,7 +7,8 @@ from typing import Tuple
 
 import kubernetes
 
-from sieve_tool.common.common import (
+from sieve_tool.config import get_common_config
+from sieve_tool.constants import (
     BOUND,
     EXIST,
     NO_ERROR_MESSAGE,
@@ -19,7 +20,6 @@ from sieve_tool.common.common import (
     STS,
     TERMINATED,
 )
-from sieve_tool.common.config import get_common_config
 from sieve_tool.kubernetes import api as kubernetes_api
 from sieve_tool.kubernetes import load_config
 from sieve_tool.paths import repository_root

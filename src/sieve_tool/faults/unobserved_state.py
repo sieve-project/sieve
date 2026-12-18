@@ -6,7 +6,8 @@ from sieve_tool.analysis.event_graph import (
     EventGraph,
     EventVertex,
 )
-from sieve_tool.common.common import TestContext, bcolors, cprint
+from sieve_tool.console import Color, cprint
+from sieve_tool.context import TestContext
 from sieve_tool.events import (
     ControllerHear,
     ControllerHearTypes,
@@ -199,7 +200,7 @@ def unobserved_state_analysis(
 
     cprint(
         "Generated {} unobserved-state test plan(s) in {}".format(i, path),
-        bcolors.OKGREEN,
+        Color.OKGREEN,
     )
     return (
         baseline_spec_number,

@@ -9,7 +9,7 @@ from typing import Any
 from workload import CertManagerTarget
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.write_denial import OperatorRef, wait_until
+from sieve_tool.workloads.write_denial import OperatorRef, wait_until
 
 NAMESPACE = "default"
 TARGET = CertManagerTarget()

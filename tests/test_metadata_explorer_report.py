@@ -12,8 +12,8 @@ def metadata(arguments: list[str]) -> int:
 def test_public_report_distinguishes_two_placements_without_claiming_executions(
     tmp_path,
 ):
-    from sieve_tool.testing.metadata_cases import explore
-    from sieve_tool.testing.sequence_report import summarize
+    from sieve_tool.workloads.metadata.cases import explore
+    from sieve_tool.workloads.metadata.summary import summarize
 
     cases = [
         c
@@ -170,8 +170,8 @@ def case_evidence(tmp_path):
 def test_new_report_requires_only_declared_fault_placements_and_preserves_controls(
     case_evidence, operator, history, hold, mode
 ):
-    from sieve_tool.testing.metadata_cases import MetadataCase
-    from sieve_tool.testing.sequence_report import summarize
+    from sieve_tool.workloads.metadata.cases import MetadataCase
+    from sieve_tool.workloads.metadata.summary import summarize
 
     case = MetadataCase(operator, "annotations", history, hold)
     directory = case_evidence(case, mode)
@@ -184,9 +184,9 @@ def test_new_report_requires_only_declared_fault_placements_and_preserves_contro
 
 
 def test_fault_proof_rejects_a_tampered_frozen_placement(case_evidence):
-    from sieve_tool.fault_proofs import audit_fault
-    from sieve_tool.results import TestResult as RunResult
-    from sieve_tool.testing.metadata_cases import MetadataCase
+    from sieve_tool.oracle.results import TestResult as RunResult
+    from sieve_tool.reporting.fault_proofs import audit_fault
+    from sieve_tool.workloads.metadata.cases import MetadataCase
 
     case = MetadataCase("external-secrets", "labels", "remove-readd", 1)
     path = case_evidence(case)
@@ -202,7 +202,7 @@ def test_fault_proof_rejects_a_tampered_frozen_placement(case_evidence):
 def test_campaign_report_pairs_controls_and_counts_only_selected_verified_placements(
     tmp_path, case_evidence
 ):
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     frozen = tmp_path / "frozen"
     assert metadata(["plan", "--max-cases", "2", "--output", str(frozen)]) == 0
@@ -238,8 +238,8 @@ def test_campaign_report_pairs_controls_and_counts_only_selected_verified_placem
 
 
 def test_observe_control_cannot_hide_an_injected_hold(case_evidence):
-    from sieve_tool.testing.metadata_cases import MetadataCase
-    from sieve_tool.testing.sequence_report import summarize
+    from sieve_tool.workloads.metadata.cases import MetadataCase
+    from sieve_tool.workloads.metadata.summary import summarize
 
     directory = case_evidence(
         MetadataCase("external-secrets", "labels", "restore-value", 2)
@@ -283,7 +283,7 @@ def test_campaign_report_rejects_changed_manifest_counters_and_preserves_inputs(
 def test_partial_failed_history_still_counts_as_a_declared_fault_attempt(
     tmp_path, case_evidence
 ):
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     frozen = tmp_path / "frozen"
     metadata(["plan", "--max-cases", "1", "--output", str(frozen)])
@@ -316,7 +316,7 @@ def test_partial_failed_history_still_counts_as_a_declared_fault_attempt(
 def test_physical_placement_is_retained_when_semantics_fail_and_later_reads_are_missing(
     tmp_path, case_evidence
 ):
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     frozen = tmp_path / "frozen"
     metadata(["plan", "--max-cases", "1", "--output", str(frozen)])

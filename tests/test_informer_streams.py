@@ -9,7 +9,7 @@ from sieve_tool.analysis.analyze import (
     build_controller_event_graph,
     generate_test_plans,
 )
-from sieve_tool.common.config import get_common_config, load_controller_config
+from sieve_tool.config import get_common_config, load_controller_config
 from sieve_tool.plans import load_plan
 
 ROOT = Path(__file__).resolve().parents[1]

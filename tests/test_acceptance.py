@@ -23,7 +23,7 @@ from sieve_tool.acceptance.suite import (
     save_json,
     suite_directory,
 )
-from sieve_tool.common.config import get_common_config
+from sieve_tool.config import get_common_config
 from sieve_tool.plans import PauseControllerAction, load_plan
 from sieve_tool.process import Cancelled, ProcessError, execution
 

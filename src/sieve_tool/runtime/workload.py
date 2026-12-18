@@ -12,7 +12,7 @@ from pathlib import Path
 
 import kubernetes
 
-from sieve_tool.common.common import sieve_modes
+from sieve_tool.constants import RunMode
 from sieve_tool.paths import repository_root
 from sieve_tool.process import (
     ManagedProcess,
@@ -96,7 +96,7 @@ def collect_diagnostics(context):
                     "collect API-server log",
                 )
             )
-        if context.mode != sieve_modes.VANILLA:
+        if context.mode != RunMode.VANILLA:
             commands.append(
                 (
                     [
@@ -222,7 +222,7 @@ def run_workload(context):
                 command[0] = sys.executable
             workload_arguments = [context.test_workload, directory / "workload.log"]
             if (
-                context.mode == sieve_modes.TEST
+                context.mode == RunMode.TEST
                 and context.test_plan_content.get("deliveryOverlap") is not None
             ):
                 workload_arguments.append("--delivery-overlap")
@@ -244,7 +244,7 @@ def run_workload(context):
                 }
                 # Failed applications still retain an already completed fault,
                 # but proceed directly to diagnostics if it remains incomplete.
-                if context.mode == sieve_modes.TEST:
+                if context.mode == RunMode.TEST:
                     marker = directory / "workload.log"
                     wait_for_schedule(
                         directory,
@@ -276,7 +276,7 @@ def run_workload(context):
                 collect_diagnostics(context)
                 followers.close()
     finally:
-        if context.mode != sieve_modes.VANILLA:
+        if context.mode != RunMode.VANILLA:
             with cleanup_budget():
                 try:
                     stop_coordinator()

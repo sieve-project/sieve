@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sieve_tool.faults.write_denial import DenialCase, matches
-from sieve_tool.testing.write_denial import (
+from sieve_tool.workloads.write_denial import (
     OperatorRef,
     ProbeResult,
     RunOptions,
@@ -537,7 +537,7 @@ def kubectl_api(tmp_path, monkeypatch):
     import sys
 
     from sieve_tool.process import execution
-    from sieve_tool.testing.write_denial import KubectlApi
+    from sieve_tool.workloads.write_denial import KubectlApi
 
     tool = tmp_path / "bin/kubectl"
     tool.parent.mkdir()
@@ -577,7 +577,7 @@ def test_kubectl_probes_run_as_the_operator_with_server_dry_runs(kubectl_api):
 
 
 def test_kubectl_reads_metrics_events_and_timestamped_logs(kubectl_api):
-    from sieve_tool.testing.write_denial import OperatorRef
+    from sieve_tool.workloads.write_denial import OperatorRef
 
     api, calls = kubectl_api
 
@@ -601,7 +601,7 @@ def test_kubectl_reads_metrics_events_and_timestamped_logs(kubectl_api):
 
 
 def test_main_rejects_unknown_cases_and_bad_limits(tmp_path, capsys):
-    from sieve_tool.testing.write_denial import main
+    from sieve_tool.workloads.write_denial import main
 
     class Source(WidgetAdapter):
         def cases(self):
@@ -619,7 +619,7 @@ def test_main_rejects_unknown_cases_and_bad_limits(tmp_path, capsys):
 
 
 def test_wait_until_returns_once_true_and_raises_on_timeout():
-    from sieve_tool.testing.write_denial import WorkloadError, wait_until
+    from sieve_tool.workloads.write_denial import WorkloadError, wait_until
 
     calls = iter([False, True])
     wait_until(lambda: next(calls), "second call", timeout=5, poll_seconds=0.01)
@@ -686,7 +686,7 @@ def test_describe_is_optional_and_its_errors_are_recorded(tmp_path):
 
 
 def test_condition_summary_keeps_type_status_reason_and_short_message():
-    from sieve_tool.testing.write_denial import condition_summary
+    from sieve_tool.workloads.write_denial import condition_summary
 
     parent = {
         "status": {

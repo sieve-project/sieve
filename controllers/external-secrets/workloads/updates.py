@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from sieve_tool.process import deadline, execution
-from sieve_tool.testing.child_repair import Resource, get, kubectl, owned_by, ready
-from sieve_tool.testing.updates import IndependentUpdates
+from sieve_tool.workloads.child_repair import Resource, get, kubectl, owned_by, ready
+from sieve_tool.workloads.updates import IndependentUpdates
 
 PHASE_LABEL = "sieve.testing/state"
 NAME = "sieve-external-secret"

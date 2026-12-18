@@ -19,7 +19,7 @@ from workload import (
 )
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.write_denial import OperatorRef
+from sieve_tool.workloads.write_denial import OperatorRef
 
 # Prometheus 3.11+ reads retention from the config file, so a retention change
 # no longer shows in the StatefulSet. A podMetadata annotation is copied to the

@@ -3,9 +3,9 @@
 import base64
 import json
 
-from sieve_tool.testing.child_repair import Resource, Wait, get, kubectl, ready
-from sieve_tool.testing.metadata_workload import run
-from sieve_tool.testing.sequence_workload import SequenceObservation
+from sieve_tool.workloads.child_repair import Resource, Wait, get, kubectl, ready
+from sieve_tool.workloads.metadata.workload import run
+from sieve_tool.workloads.sequence_workload import SequenceObservation
 
 
 class ExternalSecretMetadata:

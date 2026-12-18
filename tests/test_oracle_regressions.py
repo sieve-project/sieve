@@ -2,13 +2,13 @@ import copy
 import unittest
 from types import SimpleNamespace
 
-from sieve_tool.common.common import SIEVE_LEARN_VALUE_MASK
+from sieve_tool.constants import SIEVE_LEARN_VALUE_MASK
 from sieve_tool.oracle import liveness_checker
+from sieve_tool.oracle.common import ComparisonPolicy
 from sieve_tool.oracle.learning import (
     canonicalize_controller_related_list,
     second_pass_learn_trim,
 )
-from sieve_tool.oracle.policy import ComparisonPolicy
 from sieve_tool.oracle.validation import validate_execution
 from sieve_tool.plans import parse_plan
 

@@ -7,9 +7,9 @@ from typing import Any
 
 from sieve_tool.events import ControllerRead
 from sieve_tool.plans import DeliveryOverlap
-from sieve_tool.testing.sequence_coverage import delivery_overlap
-from sieve_tool.testing.sequences import PHASE_LABEL
 from sieve_tool.trace import read_trace
+from sieve_tool.workloads.metadata.coverage import delivery_overlap
+from sieve_tool.workloads.sequences import PHASE_LABEL
 
 
 def verify_scheduled_overlap(

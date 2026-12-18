@@ -29,11 +29,12 @@ from sieve_tool.acceptance.suite import (
     save_json,
     suite_directory,
 )
-from sieve_tool.common.config import (
+from sieve_tool.config import (
     CommonConfig,
     ControllerConfig,
     load_controller_config,
 )
+from sieve_tool.devtools.revisions import SourceRevision, verify_revision
 from sieve_tool.oracle.artifacts import read_artifact
 from sieve_tool.process import (
     Cancelled,
@@ -44,7 +45,6 @@ from sieve_tool.process import (
     run,
     validate_timeouts,
 )
-from sieve_tool.revisions import SourceRevision, verify_revision
 
 
 def _source(root: Path, expected: str) -> SourceRevision:

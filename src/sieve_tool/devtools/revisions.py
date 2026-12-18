@@ -58,7 +58,7 @@ def install_integration(
     import tarfile
     import tempfile
 
-    from sieve_tool.common.config import load_controller_config
+    from sieve_tool.config import load_controller_config
 
     if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", controller) is None:
         raise ValueError("Controller must be a directory name")

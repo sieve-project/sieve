@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from sieve_tool.common.config import get_common_config, load_controller_config
+from sieve_tool.config import get_common_config, load_controller_config
 from sieve_tool.plans import (
     FaultPlan,
     load_plan,

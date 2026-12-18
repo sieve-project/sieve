@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from sieve_tool.analysis.analyze import generate_test_plans_from_learn_run
-from sieve_tool.common.config import get_common_config, load_controller_config
+from sieve_tool.config import get_common_config, load_controller_config
 from sieve_tool.plans import load_plan, parse_plan
 from sieve_tool.trace import Marker
 

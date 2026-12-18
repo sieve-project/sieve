@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from sieve_tool import ci
+from sieve_tool.devtools import ci
+from sieve_tool.devtools.revisions import verify_revision
 from sieve_tool.process import execution
-from sieve_tool.revisions import verify_revision
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -107,7 +107,7 @@ def test_reusable_workflow_distinguishes_harness_and_integration_revisions():
 def test_integration_copy_uses_only_tracked_commit_assets(tmp_path, checkout):
     import shutil
 
-    from sieve_tool.revisions import install_integration
+    from sieve_tool.devtools.revisions import install_integration
 
     source, _ = checkout
     profile = source / "profile"
@@ -143,7 +143,7 @@ def test_integration_copy_uses_only_tracked_commit_assets(tmp_path, checkout):
     "subdirectory", ["../outside", "/outside", "profile/../../outside"]
 )
 def test_integration_path_cannot_escape_checkout(tmp_path, subdirectory):
-    from sieve_tool.revisions import install_integration
+    from sieve_tool.devtools.revisions import install_integration
 
     with pytest.raises(ValueError, match="subdirectory"):
         install_integration(tmp_path, tmp_path, "a" * 40, subdirectory, "example")

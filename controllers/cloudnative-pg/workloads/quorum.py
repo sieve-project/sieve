@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from sieve_tool.process import ProcessError, ProcessTimeout, deadline, execution, run
-from sieve_tool.testing.child_repair import get, kubectl, owned_by
+from sieve_tool.workloads.child_repair import get, kubectl, owned_by
 
 CLUSTER = "sieve-quorum"
 CLIENT = "sieve-quorum-client"

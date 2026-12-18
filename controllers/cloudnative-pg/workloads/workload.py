@@ -20,8 +20,8 @@ from sieve_tool.process import (
     deadline,
     execution,
 )
-from sieve_tool.testing.child_repair import Resource, get
-from sieve_tool.testing.child_repair import kubectl as run_kubectl
+from sieve_tool.workloads.child_repair import Resource, get
+from sieve_tool.workloads.child_repair import kubectl as run_kubectl
 
 CLUSTER = "sieve-db"
 POOLER = "sieve-pooler"
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0].startswith("write-denial-"):
         from denial_target import ADAPTER
 
-        from sieve_tool.testing.write_denial import main as write_denial_main
+        from sieve_tool.workloads.write_denial import main as write_denial_main
 
         return write_denial_main(argv, ADAPTER)
     if argv and argv[0] == "failover-quorum-update":

@@ -23,7 +23,7 @@ from workload import (
 )
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.write_denial import OperatorRef, WorkloadError
+from sieve_tool.workloads.write_denial import OperatorRef, WorkloadError
 
 GARBAGE_COLLECTOR = "system:serviceaccount:kube-system:generic-garbage-collector"
 PARENT_RESOURCE = "clusterobservabilities.opentelemetry.io"

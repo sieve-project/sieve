@@ -8,8 +8,8 @@ import pytest
 
 from sieve_tool import cli
 from sieve_tool.oracle.artifacts import ArtifactError
+from sieve_tool.oracle.results import TestResult as RunResult
 from sieve_tool.plans import load_plan
-from sieve_tool.results import TestResult as RunResult
 from sieve_tool.runtime.runner import save_run_result
 
 ROOT = Path(__file__).resolve().parents[1]

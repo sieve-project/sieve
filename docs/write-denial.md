@@ -90,7 +90,7 @@ Put `denial_target.py` in the profile's `workloads` directory and expose
 - `catalog_case`: the case whose setup the catalog run uses
 - `cases()`, `prepare`, `create_parent`, `parent`, `parent_ready`,
   `baseline_ready`, `trigger`, and `healthy`, as described in
-  `src/sieve_tool/testing/write_denial.py`
+  `src/sieve_tool/workloads/write_denial.py`
 - optionally `describe(case, api)`: a small dict naming the state of the
   children `healthy` checks. The runner records it with the parent's final
   status under `recovery.final`, so a failed recovery shows what was missing.
@@ -100,7 +100,7 @@ Then dispatch the workloads from the profile's `workload.py`:
 ```python
 if sys.argv[1].startswith("write-denial-"):
     from denial_target import ADAPTER
-    from sieve_tool.testing.write_denial import main as run_write_denial
+    from sieve_tool.workloads.write_denial import main as run_write_denial
 
     raise SystemExit(run_write_denial(sys.argv[1:], ADAPTER))
 ```

@@ -5,13 +5,13 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from sieve_tool.common.config import metadata_subjects
+from sieve_tool.config import metadata_subjects
 from sieve_tool.plans import load_plan, write_plan
-from sieve_tool.testing.metadata_cases import explore, validate_case_plan
+from sieve_tool.workloads.metadata.cases import explore, validate_case_plan
 
 
 def report(manifest_path: Path, directories: Sequence[Path]) -> dict[str, object]:
-    from sieve_tool.testing.sequence_report import summarize
+    from sieve_tool.workloads.metadata.summary import summarize
 
     manifest = json.loads(manifest_path.read_text())
     selected = explore(

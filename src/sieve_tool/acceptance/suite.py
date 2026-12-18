@@ -118,8 +118,7 @@ def build_inputs(root: Path, controller: str) -> dict[str, str]:
         "go.work.sum",
         f"controllers/{controller}",
         "src/sieve_tool/build",
-        "src/sieve_tool/docker_proxy.py",
-        "src/sieve_tool/common/config.py",
+        "src/sieve_tool/config.py",
         "src/sieve_tool/resources/defaults.json",
         "uv.lock",
     ]

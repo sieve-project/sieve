@@ -10,27 +10,32 @@ source-directory paths as controller identifiers.
 | Module | Responsibility |
 |---|---|
 | `cli` | Parse arguments, choose the checkout, and return meaningful exit codes |
-| `revisions` | Verify immutable source checkouts and install tracked integration assets |
-| `acceptance` | Run frozen Linux regressions and independently verify raw fault evidence |
-| `paths` | Locate repository assets and scope working-directory changes |
-| `build` | Fetch sources, install dependencies, instrument, and build images |
-| `runtime.cluster` | Create kind clusters, deploy the coordinator and controller |
-| `runtime.workload` | Execute the workload and collect logs |
-| `runtime.runner` | Orchestrate baselines/tests, postprocess, and save results |
-| `events` | Typed observations and resource comparisons, without log I/O |
+| `config` | Typed harness settings and controller profiles |
+| `paths`, `process` | Locate repository assets; run external commands with deadlines |
+| `constants`, `console`, `context` | Shared names and run modes, terminal output, per-run settings |
+| `plans` | Typed fault plans and their YAML form |
+| `events`, `event_delta` | Typed observations and resource comparisons, without log I/O |
 | `trace` | Decode existing Go log records and retain their source locations |
 | `analysis.trace` | Pair operations and assign reconciliation intervals |
 | `analysis.event_graph` | Build typed vertices, causality edges and differences |
 | `analysis.analyze` | Connect the trace, graph and schedule generators |
-| `faults` | Generate intermediate, missed, and stale-state schedules |
+| `faults` | Generate intermediate, missed, stale-state and write-denial schedules |
+| `build` | Fetch sources, install dependencies, instrument, and build images |
+| `runtime.cluster` | Create kind clusters, deploy the coordinator and controller |
+| `runtime.workload` | Execute the workload and collect logs |
+| `runtime.runner` | Orchestrate baselines/tests, postprocess, and save results |
 | `oracle.artifacts` | Validate existing saved evidence formats with source diagnostics |
 | `oracle.learning` | Learn reference values and exclusions from two baselines |
 | `oracle.liveness_checker`, `oracle.safety_checker` | Compare explicit in-memory states and histories |
 | `oracle.validation` | Check injection/workload evidence and process outcomes |
 | `oracle.oracle` | Load selected evidence and save learned reference artifacts |
-| `oracle.reporting` | Render existing alarm and perturbation descriptions |
-| `results` | Typed verdicts and existing serialized result fields |
-| `testing` | Workload driver and convergence helpers |
+| `oracle.messages` | Render existing alarm and perturbation descriptions |
+| `oracle.results` | Typed verdicts and existing serialized result fields |
+| `reporting` | Fault proofs, missed-state verification, plan diagnostics and `sieve report` |
+| `workloads` | Workload driver, child repair, write denial, update and sequence helpers |
+| `workloads.metadata` | Bounded metadata history cases, planning and review |
+| `acceptance` | Run frozen Linux regressions and independently verify raw fault evidence |
+| `devtools` | Generate CI workflows and verify source revisions |
 | `resources` | Packaged harness defaults |
 
 Imports do not run builds or write workflows. The CLI resolves paths before
@@ -277,7 +282,7 @@ Only artifacts selected by enabled checks are loaded; missing process outcomes
 retain the existing marker-based validation used by older evidence.
 
 `oracle.oracle` handles file loading and saving. It passes data to the pure checks
-and returns `results.TestResult`. The result model retains separate common,
+and returns `oracle.results.TestResult`. The result model retains separate common,
 end-state and history alarms, injection/workload completion and harness exception
 fields. Its serialization preserves the existing result JSON fields and alarm
 ordering. A completed coordinator action sequence still requires actual matching

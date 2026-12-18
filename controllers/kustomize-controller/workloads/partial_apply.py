@@ -17,7 +17,7 @@ from workload import apply, patch
 
 from sieve_tool.paths import repository_root
 from sieve_tool.process import execution, run
-from sieve_tool.testing.child_repair import get, kubectl, ready
+from sieve_tool.workloads.child_repair import get, kubectl, ready
 
 PARENT = "sieve-partial"
 NAMESPACE = "sieve-partial-created"

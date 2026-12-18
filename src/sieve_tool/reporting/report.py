@@ -4,8 +4,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from sieve_tool.fault_proofs import read_fault_proof
 from sieve_tool.plans import load_plan
+from sieve_tool.reporting.fault_proofs import read_fault_proof
 
 
 @dataclass

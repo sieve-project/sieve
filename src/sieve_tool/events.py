@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import Any
 
-from sieve_tool.common.event_delta import conflicting_event_payload
+from sieve_tool.event_delta import conflicting_event_payload
 
 # Resource schemas are supplied by the operator under test, not by Sieve.
 type Object = dict[str, Any]
@@ -14,7 +14,6 @@ type ReconcileID = str | int
 
 
 HEAR_READ_FILTER_FLAG = True
-ERROR_MSG_FILTER_FLAG = True
 
 
 ALLOWED_ERROR_TYPE = ["NoError"]
@@ -23,8 +22,6 @@ EVENT_NONE_TYPE = "NONE_TYPE"
 NON_K8S_WRITE = "NON_K8S_WRITE"
 
 DEFAULT_NS = "default"
-
-UNKNOWN_RECONCILE_FUN = "unknown"
 
 
 class APIEventTypes:

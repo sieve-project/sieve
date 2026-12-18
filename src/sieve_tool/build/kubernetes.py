@@ -5,8 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from sieve_tool.common.common import rmtree_if_exists
-from sieve_tool.paths import cache_path, repository_root
+from sieve_tool.paths import cache_path, repository_root, rmtree_if_exists
 from sieve_tool.process import ProcessError, ProcessTimeout, bounded, run
 
 from .instrumenter import run_instrumenter

@@ -3,7 +3,7 @@
 import shutil
 from importlib import import_module
 
-from sieve_tool.common.common import fail, ok, warn
+from sieve_tool.console import fail, ok, warn
 from sieve_tool.process import ProcessError
 from sieve_tool.process import run as run_process
 

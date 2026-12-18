@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Generic, TypeVar
 
-from sieve_tool.common.event_delta import diff_event
+from sieve_tool.event_delta import diff_event
 from sieve_tool.events import (
     EVENT_NONE_TYPE,
     ControllerHear,

@@ -5,9 +5,9 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from sieve_tool.common.config import MetadataSubject, metadata_subjects
+from sieve_tool.config import MetadataSubject, metadata_subjects
 from sieve_tool.plans import DeliveryOverlap, FaultPlan
-from sieve_tool.testing.sequences import MetadataHistory, MetadataStep
+from sieve_tool.workloads.sequences import MetadataHistory, MetadataStep
 
 CHANNELS: tuple[Literal["labels", "annotations"], ...] = ("labels", "annotations")
 HISTORIES: tuple[Literal["remove-readd", "restore-value"], ...] = (

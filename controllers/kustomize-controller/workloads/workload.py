@@ -18,9 +18,9 @@ import yaml
 
 from sieve_tool.paths import repository_root
 from sieve_tool.process import execution, run
-from sieve_tool.testing.child_repair import get, kubectl, ready
-from sieve_tool.testing.pruning import PruneRecoveryMonitor
-from sieve_tool.testing.semantic import StabilityWindow
+from sieve_tool.workloads.child_repair import get, kubectl, ready
+from sieve_tool.workloads.pruning import PruneRecoveryMonitor
+from sieve_tool.workloads.semantic import StabilityWindow
 
 VICTIM = "zz-sieve-prune-victim"
 DISABLED = "yy-sieve-prune-disabled"
@@ -490,7 +490,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
         from denial_target import ADAPTER
 
-        from sieve_tool.testing.write_denial import main as write_denial_main
+        from sieve_tool.workloads.write_denial import main as write_denial_main
 
         raise SystemExit(write_denial_main(sys.argv[1:], ADAPTER))
     if len(sys.argv) > 1 and sys.argv[1] in (

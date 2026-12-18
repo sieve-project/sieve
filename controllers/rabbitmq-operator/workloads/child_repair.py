@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from sieve_tool.testing.child_repair import Mutation, delete_child, get, kubectl, run
+from sieve_tool.workloads.child_repair import Mutation, delete_child, get, kubectl, run
 
 NAME = "rabbitmq-cluster"
 SELECTOR = {"app.kubernetes.io/name": NAME}

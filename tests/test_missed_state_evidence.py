@@ -149,7 +149,7 @@ def test_invalid_selected_receipt_is_a_harness_error(tmp_path):
 
 
 def test_normal_saved_result_includes_strict_missed_state_proof(tmp_path):
-    from sieve_tool.results import TestResult as RunResult
+    from sieve_tool.oracle.results import TestResult as RunResult
     from sieve_tool.runtime.runner import save_run_result
 
     context = evidence(tmp_path)

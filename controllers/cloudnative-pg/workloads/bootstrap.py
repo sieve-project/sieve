@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from sieve_tool.process import deadline, execution
-from sieve_tool.testing.child_repair import Resource, get, kubectl, owned_by
+from sieve_tool.workloads.child_repair import Resource, get, kubectl, owned_by
 
 CLUSTER = "sieve-ca-bootstrap"
 EXPECTED_ROWS = [[i, f"ack-{i}"] for i in range(1, 33)]

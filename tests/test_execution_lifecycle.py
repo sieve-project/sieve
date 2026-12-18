@@ -284,7 +284,7 @@ def test_diagnostics_preserve_status_and_events_before_cluster_deletion(
 def test_explicit_workload_step_budget_preserves_unrelated_defaults(tmp_path):
     import sys
 
-    from sieve_tool.testing.driver import common_config, new_built_in_workload
+    from sieve_tool.workloads.driver import common_config, new_built_in_workload
 
     original = common_config.workload_command_wait_timeout
     workload = new_built_in_workload().cmd(

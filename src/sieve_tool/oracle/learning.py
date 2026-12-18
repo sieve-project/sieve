@@ -6,7 +6,7 @@ from typing import Any
 
 from deepdiff import DeepDiff
 
-from sieve_tool.common.common import SIEVE_LEARN_VALUE_MASK
+from sieve_tool.constants import SIEVE_LEARN_VALUE_MASK
 from sieve_tool.events import APIEvent, Object
 from sieve_tool.oracle.artifacts import Digest
 

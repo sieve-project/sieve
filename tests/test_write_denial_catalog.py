@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.write_catalog import (
+from sieve_tool.workloads.write_catalog import (
     catalog_entries,
     covering_cases,
     report_rows,
@@ -176,7 +176,7 @@ class CatalogApi:
 def test_catalog_workload_records_writes_and_coverage(tmp_path):
     from importlib.util import module_from_spec, spec_from_file_location
 
-    from sieve_tool.testing.write_denial import RunOptions, run_catalog
+    from sieve_tool.workloads.write_denial import RunOptions, run_catalog
 
     spec = spec_from_file_location(
         "write_denial_runner_fakes",

@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 from sieve_tool.process import Result
 from sieve_tool.process import run as run_process
-from sieve_tool.testing.child_repair import (
+from sieve_tool.workloads.child_repair import (
     Mutation,
     Observation,
     Resource,
@@ -25,7 +25,7 @@ from sieve_tool.testing.child_repair import (
     ready,
     run,
 )
-from sieve_tool.testing.updates import IndependentUpdates
+from sieve_tool.workloads.updates import IndependentUpdates
 
 
 class CertManagerTarget:
@@ -338,7 +338,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments and arguments[0].startswith("write-denial-"):
         from denial_target import ADAPTER
 
-        from sieve_tool.testing.write_denial import main as write_denial_main
+        from sieve_tool.workloads.write_denial import main as write_denial_main
 
         return write_denial_main(arguments, ADAPTER)
     if arguments and arguments[0].startswith("metadata-"):

@@ -3,9 +3,9 @@
 import shutil
 from pathlib import Path
 
-from sieve_tool.common.common import rmtree_if_exists, sieve_modes
-from sieve_tool.common.config import ControllerConfig
-from sieve_tool.paths import asset_path, repository_root
+from sieve_tool.config import ControllerConfig
+from sieve_tool.constants import RunMode
+from sieve_tool.paths import asset_path, cache_path, repository_root, rmtree_if_exists
 from sieve_tool.process import bounded, run
 
 from .dependencies import install_module
@@ -14,7 +14,7 @@ from .resources import docker_build_scope
 
 
 def application(config):
-    return repository_root() / ".cache/controllers" / config.controller_name
+    return cache_path("controllers", config.controller_name)
 
 
 @bounded("network")
@@ -244,8 +244,8 @@ def build_controllers(
     registry=None,
 ):
     modes = (
-        (sieve_modes.LEARN, sieve_modes.TEST, sieve_modes.VANILLA)
-        if mode == sieve_modes.ALL
+        (RunMode.LEARN, RunMode.TEST, RunMode.VANILLA)
+        if mode == RunMode.ALL
         else (mode,)
     )
     for selected in modes:

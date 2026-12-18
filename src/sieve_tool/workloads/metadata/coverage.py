@@ -13,9 +13,9 @@ from sieve_tool.events import (
     ReconcileBegin,
     ReconcileEnd,
 )
-from sieve_tool.testing.child_repair import Resource
-from sieve_tool.testing.sequences import PHASE_LABEL
 from sieve_tool.trace import Marker, read_trace
+from sieve_tool.workloads.child_repair import Resource
+from sieve_tool.workloads.sequences import PHASE_LABEL
 
 
 @dataclass(frozen=True)

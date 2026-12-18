@@ -1,7 +1,7 @@
 import json
 import os
 
-from sieve_tool.common.common import TestContext
+from sieve_tool.context import TestContext
 from sieve_tool.events import (
     EVENT_NONE_TYPE,
     APIEventTypes,

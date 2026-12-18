@@ -446,7 +446,7 @@ def run_current_workload(
     tmp_path, environment, operator, workload="delete-child", extra_arguments=()
 ):
     output = tmp_path / operator / "workload.log"
-    from sieve_tool.common.config import load_controller_config
+    from sieve_tool.config import load_controller_config
 
     profile = load_controller_config(ROOT / "controllers" / operator)
     command = [str(ROOT / profile.test_command[1])]

@@ -1,9 +1,10 @@
 """Human-readable alarm reporting; no comparison decisions are made here."""
 
-from sieve_tool.common.common import TestContext, bcolors, cprint
+from sieve_tool.console import Color, cprint
+from sieve_tool.context import TestContext
 from sieve_tool.events import Object
+from sieve_tool.oracle.results import TestResult
 from sieve_tool.plans import load_plan
-from sieve_tool.results import TestResult
 
 
 def convert_occurrence(occurrence: str) -> str:
@@ -159,35 +160,35 @@ def print_error_and_debugging_info(
     test_context: TestContext, test_result: TestResult
 ) -> None:
     if not test_result.injection_completed:
-        cprint("injection is not completed", bcolors.WARNING)
+        cprint("injection is not completed", Color.WARNING)
 
     if not test_result.workload_completed:
-        cprint("workload is not completed", bcolors.WARNING)
+        cprint("workload is not completed", Color.WARNING)
 
     if len(test_result.common_errors) > 0:
         cprint(
             "{} detected errors as follows".format(len(test_result.common_errors)),
-            bcolors.FAIL,
+            Color.FAIL,
         )
-        cprint("\n".join(test_result.common_errors) + "\n", bcolors.FAIL)
+        cprint("\n".join(test_result.common_errors) + "\n", Color.FAIL)
 
     if len(test_result.end_state_errors) > 0:
         cprint(
             "{} detected end state inconsistencies as follows".format(
                 len(test_result.end_state_errors)
             ),
-            bcolors.FAIL,
+            Color.FAIL,
         )
-        cprint("\n".join(test_result.end_state_errors) + "\n", bcolors.FAIL)
+        cprint("\n".join(test_result.end_state_errors) + "\n", Color.FAIL)
 
     if len(test_result.history_errors) > 0:
         cprint(
             "{} detected history inconsistencies as follows".format(
                 len(test_result.history_errors)
             ),
-            bcolors.FAIL,
+            Color.FAIL,
         )
-        cprint("\n".join(test_result.history_errors) + "\n", bcolors.FAIL)
+        cprint("\n".join(test_result.history_errors) + "\n", Color.FAIL)
 
     if test_context.common_config.generate_debugging_information_enabled:
         desc = "[PERTURBATION DESCRIPTION]\n" + generate_perturbation_description(

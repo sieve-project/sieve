@@ -2,7 +2,7 @@
 
 
 def test_explorer_covers_return_histories_and_both_adjacent_placements_for_both_operators():
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     cases = explore(max_cases=16)
     assert len(cases) == len({c.case_id for c in cases}) == 16
@@ -41,7 +41,7 @@ import pytest
 
 @pytest.mark.parametrize("limit", [0, 17, True, 1.5])
 def test_explorer_rejects_ambiguous_or_excessive_bounds(limit):
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     with pytest.raises(ValueError, match="1–16"):
         explore(max_cases=limit)
@@ -51,16 +51,16 @@ def test_explorer_rejects_ambiguous_or_excessive_bounds(limit):
     "operators", [(), ("unknown",), ("cert-manager", "cert-manager")]
 )
 def test_explorer_requires_a_nonempty_unique_set_of_supported_operators(operators):
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     with pytest.raises(ValueError):
         explore(operators=operators)
 
 
 def test_each_case_has_scoped_matched_plans_and_freezes_its_history_and_placement():
-    from sieve_tool.common.config import load_controller_config
+    from sieve_tool.config import load_controller_config
     from sieve_tool.plans import parse_plan
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     for case in explore():
         control, fault = case.plan("observe").to_dict(), case.plan("hold").to_dict()
@@ -153,8 +153,8 @@ def test_planner_cli_freezes_a_bounded_deterministic_campaign_without_executing(
 
 
 def test_named_cases_have_existing_operator_runtime_settings():
-    from sieve_tool.common.config import load_controller_config
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.config import load_controller_config
+    from sieve_tool.workloads.metadata.cases import explore
 
     for case in explore():
         settings = load_controller_config("controllers/" + case.operator).test_setting[
@@ -166,7 +166,7 @@ def test_named_cases_have_existing_operator_runtime_settings():
 
 def test_named_plan_rejects_a_different_declared_overlap_edge():
     from sieve_tool.plans import parse_plan
-    from sieve_tool.testing.metadata_cases import explore
+    from sieve_tool.workloads.metadata.cases import explore
 
     case = explore(max_cases=1)[0]
     value = case.plan("hold").to_dict()
@@ -189,7 +189,7 @@ def test_named_plan_rejects_a_different_declared_overlap_edge():
     ],
 )
 def test_public_case_cannot_escape_supported_bounds(field, value):
-    from sieve_tool.testing.metadata_cases import MetadataCase
+    from sieve_tool.workloads.metadata.cases import MetadataCase
 
     values = dict(
         operator="external-secrets",
@@ -203,7 +203,7 @@ def test_public_case_cannot_escape_supported_bounds(field, value):
 
 
 def test_profiles_declare_their_metadata_subjects():
-    from sieve_tool.common.config import metadata_subjects
+    from sieve_tool.config import metadata_subjects
 
     subjects = metadata_subjects()
     assert {name: s["resource"] for name, s in subjects.items()} == {
@@ -216,7 +216,7 @@ def test_metadata_subject_reconciler_must_be_annotated(tmp_path):
     import json
     import shutil
 
-    from sieve_tool.common.config import load_controller_config
+    from sieve_tool.config import load_controller_config
 
     profile = tmp_path / "cert-manager"
     shutil.copytree("controllers/cert-manager", profile)

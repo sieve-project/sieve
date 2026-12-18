@@ -4,7 +4,7 @@ import copy
 from collections.abc import Callable, Collection, Iterable
 from pathlib import PurePath
 
-from sieve_tool.common.common import SIEVE_LEARN_VALUE_MASK
+from sieve_tool.constants import SIEVE_LEARN_VALUE_MASK
 from sieve_tool.events import (
     APIEvent,
     APIEventTypes,
@@ -12,8 +12,7 @@ from sieve_tool.events import (
     is_generated_random_name,
 )
 from sieve_tool.oracle.artifacts import Digest, History
-from sieve_tool.oracle.checker_common import generate_alarm
-from sieve_tool.oracle.policy import ComparisonPolicy
+from sieve_tool.oracle.common import ComparisonPolicy, generate_alarm
 
 type CustomState = dict[str, str | None]
 type SafetyChecker = Callable[[CustomState], bool]

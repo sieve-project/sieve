@@ -13,6 +13,7 @@ from sieve_tool.acceptance.suite import (
     file_hash,
     image_references,
 )
+from sieve_tool.devtools.revisions import SourceRevision
 from sieve_tool.oracle.artifacts import (
     WorkloadOutcome,
     read_artifact,
@@ -20,7 +21,6 @@ from sieve_tool.oracle.artifacts import (
     read_state,
 )
 from sieve_tool.plans import PauseControllerAction, RestartControllerAction, load_plan
-from sieve_tool.revisions import SourceRevision
 from sieve_tool.trace import iter_api_events
 
 

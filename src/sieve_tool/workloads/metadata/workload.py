@@ -13,21 +13,21 @@ from typing import Protocol
 from sieve_tool.plans import FaultPlan, write_plan
 from sieve_tool.process import ProcessTimeout, deadline, execution
 from sieve_tool.process import run as run_process
-from sieve_tool.testing.child_repair import Resource, Wait, get, kubectl
-from sieve_tool.testing.metadata_cases import case_for_workload, explore
-from sieve_tool.testing.semantic import (
+from sieve_tool.workloads.child_repair import Resource, Wait, get, kubectl
+from sieve_tool.workloads.metadata.cases import case_for_workload, explore
+from sieve_tool.workloads.semantic import (
     HistoryEquivalenceMonitor,
     LatestStateMonitor,
     MetadataCleanupMonitor,
     SemanticVerdict,
     StabilityWindow,
 )
-from sieve_tool.testing.sequence_workload import (
+from sieve_tool.workloads.sequence_workload import (
     ControllerConfigurationError,
     SemanticViolation,
     SequenceObservation,
 )
-from sieve_tool.testing.sequences import (
+from sieve_tool.workloads.sequences import (
     HISTORY_KEY,
     KEEP_KEY,
     PHASE_LABEL,

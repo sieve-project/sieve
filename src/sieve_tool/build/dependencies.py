@@ -4,7 +4,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from sieve_tool.common.common import add_mod_recursively
+from sieve_tool.paths import add_mod_recursively
 from sieve_tool.process import run
 
 

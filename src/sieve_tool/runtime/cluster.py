@@ -17,7 +17,7 @@ import docker
 import kubernetes
 import yaml
 
-from sieve_tool.common.common import sieve_modes
+from sieve_tool.constants import RunMode
 from sieve_tool.paths import asset_path, cache_path, repository_root
 from sieve_tool.process import (
     ProcessError,
@@ -143,7 +143,7 @@ def prepare_coordinator(test_context):
         category="compile",
         operation="compile coordinator",
     )
-    if test_context.mode == sieve_modes.TEST:
+    if test_context.mode == RunMode.TEST:
         (workspace / "configured_field_key_mask.json").write_text(
             json.dumps(test_context.common_config.field_key_mask)
         )
@@ -166,11 +166,7 @@ def prepare_coordinator(test_context):
 
 
 def start_coordinator(test_context):
-    mode = (
-        test_context.mode
-        if test_context.mode == sieve_modes.TEST
-        else sieve_modes.LEARN
-    )
+    mode = test_context.mode if test_context.mode == RunMode.TEST else RunMode.LEARN
     run(
         [
             "docker",
@@ -395,7 +391,7 @@ def setup_cluster(test_context):
         time.sleep(min(1, max(0, end - time.monotonic())))
     else:
         raise RuntimeError("API-server readiness deadline expired")
-    if test_context.mode != sieve_modes.VANILLA:
+    if test_context.mode != RunMode.VANILLA:
         prepare_coordinator(test_context)
         start_coordinator(test_context)
     time.sleep(3)

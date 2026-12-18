@@ -4,7 +4,7 @@ import pytest
 
 
 def test_bounded_metadata_catalog_includes_change_and_cleanup_in_both_maps():
-    from sieve_tool.testing.sequences import metadata_histories
+    from sieve_tool.workloads.sequences import metadata_histories
 
     histories = metadata_histories()
     assert len(histories) == 8
@@ -21,7 +21,7 @@ def test_bounded_metadata_catalog_includes_change_and_cleanup_in_both_maps():
 
 @pytest.mark.parametrize("limit", [0, 9, True, 1.5])
 def test_metadata_catalog_rejects_unbounded_or_ambiguous_limits(limit):
-    from sieve_tool.testing.sequences import metadata_histories
+    from sieve_tool.workloads.sequences import metadata_histories
 
     with pytest.raises(ValueError, match="1–8"):
         metadata_histories(max_histories=limit)

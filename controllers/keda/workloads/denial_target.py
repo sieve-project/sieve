@@ -23,7 +23,7 @@ from workload import (
 )
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.write_denial import OperatorRef, wait_until
+from sieve_tool.workloads.write_denial import OperatorRef, wait_until
 
 HPA_RULE = {
     "group": "autoscaling",

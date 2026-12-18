@@ -7,7 +7,7 @@ import pytest
 
 from sieve_tool.analysis.analyze import generate_test_plans_from_learn_run
 from sieve_tool.analysis.trace import assemble_trace
-from sieve_tool.common.config import get_common_config, load_controller_config
+from sieve_tool.config import get_common_config, load_controller_config
 from sieve_tool.events import ControllerWrite
 from sieve_tool.trace import TraceError, read_trace
 

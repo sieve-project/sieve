@@ -6,7 +6,7 @@ from pathlib import PurePath
 
 from deepdiff import DeepDiff
 
-from sieve_tool.common.common import (
+from sieve_tool.constants import (
     METADATA_FIELDS,
     SIEVE_LEARN_VALUE_MASK,
     match_mask_regex,
@@ -19,8 +19,11 @@ from sieve_tool.events import (
     parse_key,
 )
 from sieve_tool.oracle.artifacts import State
-from sieve_tool.oracle.checker_common import generate_alarm, kind_native_objects
-from sieve_tool.oracle.policy import ComparisonPolicy
+from sieve_tool.oracle.common import (
+    ComparisonPolicy,
+    generate_alarm,
+    kind_native_objects,
+)
 
 
 def generate_state(events: Iterable[APIEvent]) -> State:

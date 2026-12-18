@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import kubernetes
 import pytest
 
-from sieve_tool.common.config import get_common_config
+from sieve_tool.config import get_common_config
 from sieve_tool.oracle.oracle import validate_run
 from sieve_tool.paths import repository
 from sieve_tool.process import execution

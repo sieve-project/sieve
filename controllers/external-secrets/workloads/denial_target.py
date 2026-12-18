@@ -8,8 +8,8 @@ import base64
 from typing import Any
 
 from sieve_tool.faults.write_denial import DenialCase
-from sieve_tool.testing.child_repair import owned_by, ready
-from sieve_tool.testing.write_denial import OperatorRef, wait_until
+from sieve_tool.workloads.child_repair import owned_by, ready
+from sieve_tool.workloads.write_denial import OperatorRef, wait_until
 
 NAMESPACE = "default"
 NAME = "sieve-external-secret"

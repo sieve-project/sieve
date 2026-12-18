@@ -1,16 +1,15 @@
-#!/usr/bin/env python3
+"""Generate the GitHub Actions workflows that build and reproduce controllers."""
+
 from pathlib import Path
 
 import yaml
 
-from sieve_tool.common.common import sieve_modes
+from sieve_tool.constants import RunMode
 from sieve_tool.reproduce import reprod_map
 
 operators_for_CI = {
-    # "cass-operator": ["recreate", "scaledown-scaleup"],
     "cassandra-operator": ["recreate", "scaledown-scaleup"],
     "casskop-operator": ["recreate", "scaledown-to-zero", "reducepdb"],
-    # "elastic-operator": ["recreate", "scaledown-scaleup"],
     "mongodb-operator": [
         "recreate",
         "scaleup-scaledown",
@@ -35,19 +34,6 @@ operators_for_CI = {
     ],
     "zookeeper-operator": ["recreate", "scaledown-scaleup"],
 }
-
-operators_to_run_tests = [
-    # "cass-operator",
-    # "cassandra-operator",
-    # "casskop-operator",
-    # "elastic-operator",
-    # "mongodb-operator",
-    # "nifikop-operator",
-    # "rabbitmq-operator",
-    # "xtradb-operator",
-    # "yugabyte-operator",
-    # "zookeeper-operator",
-]
 
 
 def job_template(self_hosted):
@@ -133,9 +119,9 @@ def generate_controller_image_build_jobs(self_hosted):
     for operator in operators_for_CI:
         job = job_template(self_hosted)
         build_modes = [
-            sieve_modes.LEARN,
-            sieve_modes.TEST,
-            sieve_modes.VANILLA,
+            RunMode.LEARN,
+            RunMode.TEST,
+            RunMode.VANILLA,
         ]
         build_image = [
             {
@@ -196,11 +182,10 @@ def generate_test_jobs(self_hosted):
     for operator in operators_for_CI:
         job = job_template(self_hosted)
         build_modes = [
-            sieve_modes.LEARN,
-            sieve_modes.TEST,
-            sieve_modes.VANILLA,
+            RunMode.LEARN,
+            RunMode.TEST,
+            RunMode.VANILLA,
         ]
-        workload_set = set(operators_for_CI[operator])
         build_image = [
             {
                 "name": "Build Image - %s" % (mode),
@@ -210,29 +195,6 @@ def generate_test_jobs(self_hosted):
             for mode in build_modes
         ]
         job["steps"].extend(build_image)
-        if operator in operators_to_run_tests:
-            sieve_learn = [
-                {
-                    "name": "Sieve Learn - %s %s" % (operator, workload),
-                    "run": "uv run --locked --no-dev sieve learn -c %s -w %s --build-oracle -r $IMAGE_NAMESPACE"
-                    % (operator, workload),
-                }
-                for workload in sorted(workload_set)
-            ]
-            sieve_test = []
-            for bug in sorted(reprod_map[operator].keys()):
-                if "indirect" in bug:
-                    continue
-                sieve_test.append(
-                    {
-                        "name": "Sieve Test - %s %s" % (operator, bug),
-                        "run": "uv run --locked --no-dev sieve reproduce -c %s -b %s -r $IMAGE_NAMESPACE"
-                        % (operator, bug),
-                    }
-                )
-            job["steps"].extend(sieve_learn)
-            job["steps"].extend(sieve_test)
-            job["steps"].append(collect_log_step(operator))
         jobs[operator] = job
     return jobs
 

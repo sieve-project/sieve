@@ -6,8 +6,9 @@ from sieve_tool.analysis.event_graph import (
     EventGraph,
     EventVertex,
 )
-from sieve_tool.common.common import TestContext, bcolors, cprint
-from sieve_tool.common.event_delta import diff_event
+from sieve_tool.console import Color, cprint
+from sieve_tool.context import TestContext
+from sieve_tool.event_delta import diff_event
 from sieve_tool.events import (
     ALLOWED_ERROR_TYPE,
     ControllerNonK8sWrite,
@@ -269,7 +270,7 @@ def intermediate_state_analysis(
             write_plan(intermediate_state_test_plan, file_name)
     cprint(
         "Generated {} intermediate-state test plan(s) in {}".format(i, path),
-        bcolors.OKGREEN,
+        Color.OKGREEN,
     )
     return (
         baseline_spec_number,

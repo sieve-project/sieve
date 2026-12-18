@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from sieve_tool.common.common import TestContext
+from sieve_tool.context import TestContext
 from sieve_tool.events import ControllerHear, ControllerRead
 from sieve_tool.plans import (
     FaultPlan,
@@ -17,8 +17,8 @@ from sieve_tool.plans import (
     single_trigger,
     write_plan,
 )
-from sieve_tool.testing.updates import contains_state, read_updates
 from sieve_tool.trace import Marker, read_trace
+from sieve_tool.workloads.updates import contains_state, read_updates
 
 
 def independent_update_analysis(

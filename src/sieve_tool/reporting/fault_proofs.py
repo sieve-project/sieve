@@ -9,12 +9,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from sieve_tool.acceptance.missed_state import verify_missed_state
 from sieve_tool.oracle.artifacts import ArtifactError, read_artifact, read_outcome
+from sieve_tool.oracle.results import TestResult
 from sieve_tool.plans import FaultPlan, PauseControllerAction, RestartControllerAction
-from sieve_tool.results import TestResult
-from sieve_tool.testing.overlap_schedule import verify_scheduled_overlap
+from sieve_tool.reporting.missed_state import verify_missed_state
 from sieve_tool.trace import iter_api_events
+from sieve_tool.workloads.overlap import verify_scheduled_overlap
 
 
 class SemanticCheck(BaseModel):
@@ -76,7 +76,7 @@ def audit_fault(
     overlap = None
     if plan.delivery_overlap is not None:
         if plan.workload.startswith("metadata-") and "-at-" in plan.workload:
-            from sieve_tool.testing.metadata_cases import validate_case_plan
+            from sieve_tool.workloads.metadata.cases import validate_case_plan
 
             try:
                 case = validate_case_plan(

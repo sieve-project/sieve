@@ -621,7 +621,7 @@ def run_catalog(
     clock: Clock | None = None,
 ) -> int:
     """Set up the catalog case without any denial and list what was written."""
-    from sieve_tool.testing.write_catalog import catalog_entries, covering_cases
+    from sieve_tool.workloads.write_catalog import catalog_entries, covering_cases
 
     options = options or RunOptions()
     clock = clock or SystemClock()

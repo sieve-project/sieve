@@ -9,9 +9,9 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from sieve_tool.common.common import TestContext as RunContext
-from sieve_tool.common.common import sieve_modes
-from sieve_tool.common.config import get_common_config, load_controller_config
+from sieve_tool.config import get_common_config, load_controller_config
+from sieve_tool.constants import RunMode
+from sieve_tool.context import TestContext as RunContext
 from sieve_tool.oracle.oracle import check, create_differential_oracles
 from sieve_tool.runtime.runner import save_run_result
 
@@ -33,7 +33,7 @@ def context(root, directory, reference, workload, common, controller, plan=None)
         "kubernetes-secret-generator",
         str(ROOT / "controllers/kubernetes-secret-generator"),
         workload,
-        sieve_modes.TEST if plan else sieve_modes.LEARN,
+        RunMode.TEST if plan else RunMode.LEARN,
         True,
         plan is None,
         str(plan or ""),

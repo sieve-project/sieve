@@ -14,8 +14,8 @@ from sieve_tool.plans import (
     UpdateCondition,
     load_plan,
 )
-from sieve_tool.testing.updates import read_updates
 from sieve_tool.trace import read_trace
+from sieve_tool.workloads.updates import read_updates
 
 
 def diagnose(plans: Path, trace: Path) -> int:

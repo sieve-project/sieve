@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from sieve_tool.common.config import load_controller_config
+from sieve_tool.config import load_controller_config
 
 ROOT = Path(__file__).resolve().parents[1]
 

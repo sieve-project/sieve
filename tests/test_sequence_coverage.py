@@ -50,7 +50,7 @@ def overlap_trace(tmp_path):
 def test_overlap_binds_an_older_read_and_completed_new_delivery_to_one_live_invocation(
     overlap_trace,
 ):
-    from sieve_tool.testing.sequence_coverage import delivery_overlap
+    from sieve_tool.workloads.metadata.coverage import delivery_overlap
 
     path, _, accepted = overlap_trace
     coverage = delivery_overlap(path, accepted=accepted)
@@ -75,7 +75,7 @@ def test_overlap_binds_an_older_read_and_completed_new_delivery_to_one_live_invo
     ],
 )
 def test_incomplete_or_unrelated_events_cannot_prove_overlap(overlap_trace, missing):
-    from sieve_tool.testing.sequence_coverage import delivery_overlap
+    from sieve_tool.workloads.metadata.coverage import delivery_overlap
 
     path, lines, accepted = overlap_trace
     if missing == "read":
@@ -102,7 +102,7 @@ def test_incomplete_or_unrelated_events_cannot_prove_overlap(overlap_trace, miss
 
 
 def test_recreated_parent_cannot_supply_overlap_for_one_identity_history(overlap_trace):
-    from sieve_tool.testing.sequence_coverage import delivery_overlap
+    from sieve_tool.workloads.metadata.coverage import delivery_overlap
 
     path, lines, accepted = overlap_trace
     lines[2] = lines[2].replace("parent-1", "replacement-parent")
@@ -154,7 +154,7 @@ def test_coverage_cli_writes_a_hash_bound_separate_verdict_and_preserves_inputs(
 def test_observer_errors_prevent_an_otherwise_complete_trace_from_certifying_coverage(
     overlap_trace, diagnostic
 ):
-    from sieve_tool.testing.sequence_coverage import delivery_overlap
+    from sieve_tool.workloads.metadata.coverage import delivery_overlap
 
     path, lines, accepted = overlap_trace
     path.write_text("".join(lines) + diagnostic + "\n")

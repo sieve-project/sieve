@@ -7,8 +7,12 @@ from tempfile import TemporaryDirectory
 from typing import Protocol
 
 from sieve_tool.process import run as run_process
-from sieve_tool.testing.child_repair import RepairTarget, Resource, Wait, get
-from sieve_tool.testing.sequence_workload import SequenceObservation, SequenceState, run
+from sieve_tool.workloads.child_repair import RepairTarget, Resource, Wait, get
+from sieve_tool.workloads.sequence_workload import (
+    SequenceObservation,
+    SequenceState,
+    run,
+)
 
 
 class CertificateReader(RepairTarget, Protocol):

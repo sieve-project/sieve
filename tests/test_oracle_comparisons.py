@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 import pytest
 
-from sieve_tool.common.config import get_common_config, load_controller_config
+from sieve_tool.config import get_common_config, load_controller_config
+from sieve_tool.oracle.common import ComparisonPolicy
 from sieve_tool.oracle.liveness_checker import compare_states
 from sieve_tool.oracle.oracle import check
-from sieve_tool.oracle.policy import ComparisonPolicy
 from sieve_tool.oracle.safety_checker import (
     apply_safety_checker,
     compare_history_digests,
@@ -210,7 +210,7 @@ def test_selected_custom_history_is_loaded_and_checked(tmp_path):
         use_csi_driver_for_ref=False,
         use_csi_driver=False,
     )
-    from sieve_tool.oracle.customized_safety_checker import SafetyCheckerSuite
+    from sieve_tool.oracle.custom_checkers import SafetyCheckerSuite
 
     suite = SafetyCheckerSuite(
         ["secret/default/one"], "always-fails", lambda state: False

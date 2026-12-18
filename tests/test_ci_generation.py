@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from sieve_tool import ci
+from sieve_tool.devtools import ci
 
 ROOT = Path(__file__).resolve().parents[1]
 

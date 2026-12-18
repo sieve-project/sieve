@@ -1,5 +1,7 @@
 """Repository assets are explicit; importing the package never changes cwd."""
 
+import os
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -47,3 +49,15 @@ def repository(root: str | Path) -> Iterator[Path]:
 def asset_path(path: str | Path) -> Path:
     path = Path(path)
     return path if path.is_absolute() else repository_root() / path
+
+
+def rmtree_if_exists(path: str | os.PathLike[str]) -> None:
+    if os.path.exists(path):
+        shutil.rmtree(path)
+
+
+def add_mod_recursively(directory: str | os.PathLike[str], mode: int) -> None:
+    """Add permission bits to a directory tree."""
+    for root, dirs, files in os.walk(directory):
+        for name in [root, *(os.path.join(root, n) for n in dirs + files)]:
+            os.chmod(name, os.stat(name).st_mode | mode)
