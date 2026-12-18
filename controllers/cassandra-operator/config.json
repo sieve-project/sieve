@@ -2,9 +2,6 @@
     "name": "cassandra-operator",
     "github_link": "https://github.com/instaclustr/cassandra-operator.git",
     "commit": "fe8f91da3cd8aab47f21f7a3aad4abc5d4b6a0dd",
-    "cherry_pick_commits": [
-        "bd8077a478997f63862848d66d4912c59e4c46ff"
-    ],
     "kubernetes_version": "v1.18.9",
     "client_go_version": "v0.0.0-20190918160344-1fbdaa4c8d90",
     "dockerfile_path": "docker/cassandra-operator/Dockerfile",
@@ -23,6 +20,9 @@
     },
     "controller_pod_label": "cassandra-operator",
     "controller_deployment_file_path": "controllers/cassandra-operator/deploy/bundle.yaml",
+    "cherry_pick_commits": [
+        "bd8077a478997f63862848d66d4912c59e4c46ff"
+    ],
     "end_state_checker_mask": {
         "*": {
             "configmap/default/cassandra-test-cluster-dc1-rack-config-rack1": [

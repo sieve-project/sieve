@@ -29,7 +29,6 @@ After that, please specify following entries in `your-controller/config.json`:
 - `github_link`: the link to git clone the controller project
 - `commit`: the commit to build and test
 - `kubernetes_version`: the version of Kubernetes to test the controller with (e.g., v1.23.1)
-- `controller_runtime_version`: the version of the `controller-runtime` used by the controller
 - `client_go_version`: the version of the `client-go` used by the controller
 - `dockerfile_path`: the relative path from the cloned controller project to the Dockerfile in the project
 - `controller_image_name`: the name of the image built by `your-controller/build/build.sh` (e.g., your-controller/latest)
@@ -71,6 +70,43 @@ As an example, imagine that if the last command in the workload deletes the cust
 
 Of course, if a bug gets triggered and prevents the controller's action forever, it is not a false alarm bug an exciting true alarm. The `wait_for_pod_status` has a default timeout (i.e., 10min) which should be more than enough for most controller actions. If the timeout is reached, Sieve will report it as an alarm.
 
+### Optional `config.json` keys
+Keys appear in `config.json` in the same order as the fields of
+`ControllerConfig` in `src/sieve_tool/config.py`. A profile needs only the
+required keys above plus any of these:
+
+- `annotated_reconcile_functions`: maps a source file to the reconcile function
+  in it, so Sieve can tell which reconciler made each request.
+- `container_name`: the controller container, when the Pod has more than one.
+- `test_setting`: per-workload settings, keyed by workload name:
+  - `num_workers`: extra kind worker nodes (not reconcile workers);
+  - `num_apiservers`: API servers in the kind cluster;
+  - `use_csi_driver`: install the CSI hostpath driver;
+  - `process_timeouts`: overrides for the timeouts in `sieve_config.json`;
+  - `write_trigger`: `occurrence` makes intermediate-state plans trigger on the
+    Nth write to an object instead of on the state that write produces;
+  - `independent_updates`: the workload changes objects on its own while the
+    controller runs; unobserved-state plans then target updates the controller
+    may miss, and a read pause must prove that it missed one;
+  - `generated_name_prefixes`: `resource/namespace/prefix*` keys; writes to
+    objects whose generated names start with a prefix are counted together.
+- `end_state_checker_mask` and `state_update_summary_checker_mask`: fields or
+  objects that differ between correct runs and must not raise alarms.
+- `apis_to_instrument`: extra library functions to trace, for controllers whose
+  important writes do not go through client-go directly.
+- `cherry_pick_commits`: commits applied after checking out `commit`.
+- `apimachinery_version`, `go_mod`, `vendored_controller_runtime_path`,
+  `vendored_client_go_path`, `vendored_sieve_client_path`: for controllers that
+  vendor their dependencies.
+- `loosen_reconciler_boundary`: keep writes made outside a traced reconcile
+  invocation instead of dropping them from the analysis.
+- `metadata_subject`: see below.
+
+If a profile copies files from the controller's repository, such as CRDs, RBAC
+or a Dockerfile, add the upstream license as `UPSTREAM-LICENSE` in the profile
+directory. Files that `deploy.sh` downloads and checks by SHA256 at deploy time
+do not need it.
+
 ### Metadata history workloads (optional)
 A controller that copies labels or annotations from a custom resource onto a
 child object can opt into the bounded metadata history cases. Declare the
@@ -94,7 +130,8 @@ custom resource in `config.json`:
 
 `sieve metadata plan` then freezes control and fault plans for every declared
 subject, and `sieve metadata report`, `summary` and `coverage` review the
-executed cases.
+executed cases. Sieve adds `test_setting` entries for the metadata workloads
+and `bounded-sequences`; set an entry yourself only to change it.
 
 Now you are all set. To test your controllers, just build the images:
 ```

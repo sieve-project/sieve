@@ -17,6 +17,24 @@ HISTORIES: tuple[Literal["remove-readd", "restore-value"], ...] = (
 SUBJECT_NAME = "sieve-metadata-subject"
 
 
+def workload_names() -> list[str]:
+    """Workloads a profile with a metadata subject provides."""
+    return [
+        "bounded-sequences",
+        *(
+            f"metadata-{channel}-{schedule}"
+            for channel in CHANNELS
+            for schedule in ("settled", "overlap")
+        ),
+        *(
+            f"metadata-{channel}-{history}-at-{hold}-overlap"
+            for hold in (2, 1)
+            for history in HISTORIES
+            for channel in CHANNELS
+        ),
+    ]
+
+
 def subject_key(subject: MetadataSubject) -> str:
     return f"{subject['resource']}/default/{SUBJECT_NAME}"
 

@@ -24,7 +24,7 @@ PRIMARY_POD = f"{CLUSTER}-1"
 METRICS_CONFIGMAP = "cnpg-default-monitoring"
 QUOTA = "sieve-configmaps"
 PROBE = "sieve-quota-probe"
-BLOCK_ENV = "SIEVE_CNPG_BLOCK_DEFAULT_MONITORING"
+BLOCKED = "default-metrics-lease-blocked"
 LEASE_WAIT_LOG = "Primary lease not yet acquired"
 DEFAULT_POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie"
 
@@ -275,7 +275,7 @@ def failure_reports(recorder: Recorder) -> dict[str, Any]:
 def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     recorder = Recorder(args.output)
     validate_operator(recorder)
-    block = os.environ.get(BLOCK_ENV) == "1"
+    block = args.workload == BLOCKED
     evidence["faultMode"] = "configmap-quota" if block else "none"
     evidence["postgresImage"] = args.postgres_image
 
@@ -362,7 +362,7 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workload", choices=["default-metrics-lease"])
+    parser.add_argument("workload", choices=["default-metrics-lease", BLOCKED])
     parser.add_argument("output", type=Path)
     parser.add_argument("--ready-timeout", type=float, default=600.0)
     parser.add_argument("--recovery-timeout", type=float, default=300.0)
@@ -402,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
         evidence.pop("checks", None)
         evidence["semantic_status"] = "not-evaluated"
     finally:
-        if os.environ.get(BLOCK_ENV) == "1":
+        if args.workload == BLOCKED:
             result = Recorder(args.output).kubectl(
                 "delete",
                 "resourcequota",

@@ -6,10 +6,6 @@
     "client_go_version": "v0.36.2",
     "dockerfile_path": "Dockerfile",
     "controller_image_name": "sieve-cloudnative-pg:latest",
-    "annotated_reconcile_functions": {
-        "internal/controller/cluster_controller.go": "github.com/cloudnative-pg/cloudnative-pg/internal/controller.(*ClusterReconciler).Reconcile",
-        "internal/controller/pooler_controller.go": "github.com/cloudnative-pg/cloudnative-pg/internal/controller.(*PoolerReconciler).Reconcile"
-    },
     "test_command": [
         "python3",
         "controllers/cloudnative-pg/workloads/workload.py"
@@ -27,10 +23,18 @@
         "clusterimagecatalog",
         "failoverquorum"
     ],
+    "annotated_reconcile_functions": {
+        "internal/controller/cluster_controller.go": "github.com/cloudnative-pg/cloudnative-pg/internal/controller.(*ClusterReconciler).Reconcile",
+        "internal/controller/pooler_controller.go": "github.com/cloudnative-pg/cloudnative-pg/internal/controller.(*PoolerReconciler).Reconcile"
+    },
     "controller_pod_label": "cloudnative-pg",
     "controller_deployment_file_path": "controllers/cloudnative-pg/deploy/operator.yaml",
+    "container_name": "manager",
     "test_setting": {
         "default-metrics-lease": {
+            "num_workers": 0
+        },
+        "default-metrics-lease-blocked": {
             "num_workers": 0
         },
         "ca-secret-bootstrap": {
@@ -56,6 +60,5 @@
         "failover-quorum-update": {
             "num_workers": 3
         }
-    },
-    "container_name": "manager"
+    }
 }

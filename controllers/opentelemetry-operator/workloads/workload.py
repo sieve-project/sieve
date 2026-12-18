@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import sys
 import time
 import traceback
@@ -35,6 +34,7 @@ TARGET_ALLOCATOR_IMAGE = (
     "ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.162.0"
 )
 EVIDENCE = "opentelemetry-cluster-ownership.json"
+BLOCKED = "cluster-ownership-handoff-blocked"
 POLICY = "sieve-otel-collector-delete"
 
 
@@ -337,7 +337,7 @@ def remove_policy(recorder: Recorder) -> list[str]:
 def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     recorder = Recorder(args.output)
     evidence["operatorDeployment"] = validate_controller(recorder)
-    block_deletion = os.environ.get("SIEVE_OTEL_BLOCK_COLLECTOR_DELETE") == "1"
+    block_deletion = args.workload == BLOCKED
     evidence["faultMode"] = "deny-collector-delete" if block_deletion else "none"
 
     evidence["targetAllocatorPrerequisite"] = apply(
@@ -508,7 +508,7 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workload", choices=["cluster-ownership-handoff"])
+    parser.add_argument("workload", choices=["cluster-ownership-handoff", BLOCKED])
     parser.add_argument("output", type=Path)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--poll-seconds", type=float, default=1.0)
@@ -548,7 +548,7 @@ def run_workload(argv: list[str]) -> int:
         evidence["error"] = error_message
         evidence["traceback"] = traceback.format_exc()
     finally:
-        if os.environ.get("SIEVE_OTEL_BLOCK_COLLECTOR_DELETE") == "1":
+        if args.workload == BLOCKED:
             cleanup_errors = remove_policy(Recorder(args.output))
             if cleanup_errors:
                 evidence["cleanupErrors"] = cleanup_errors

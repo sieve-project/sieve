@@ -153,6 +153,13 @@ class ControllerConfig:
             not in self.annotated_reconcile_functions.values()
         ):
             raise ValueError("metadata_subject reconciler must be annotated")
+        if self.metadata_subject is not None:
+            from sieve_tool.workloads.metadata.cases import workload_names
+
+            for name in workload_names():
+                self.test_setting.setdefault(
+                    name, {"num_workers": 0, "write_trigger": "occurrence"}
+                )
 
 
 def load_controller_config(controller_config_dir: str | Path) -> ControllerConfig:

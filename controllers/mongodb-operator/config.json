@@ -40,13 +40,6 @@
             "num_workers": 3
         }
     },
-    "state_update_summary_checker_mask": {
-        "*": [
-            "pod/default/mongodb-cluster-rs0-0",
-            "pod/default/mongodb-cluster-rs0-1",
-            "pod/default/mongodb-cluster-rs0-2"
-        ]
-    },
     "end_state_checker_mask": {
         "*": {
             "pod/*/*": [
@@ -102,5 +95,12 @@
                 ]
             ]
         }
+    },
+    "state_update_summary_checker_mask": {
+        "*": [
+            "pod/default/mongodb-cluster-rs0-0",
+            "pod/default/mongodb-cluster-rs0-1",
+            "pod/default/mongodb-cluster-rs0-2"
+        ]
     }
 }

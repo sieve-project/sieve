@@ -1,69 +1,44 @@
-# OpenTelemetry Operator v0.162.0
+# OpenTelemetry Operator
 
-This profile pins release `v0.162.0` at commit
-`989089bf5c75d78fdc6004147f97d972fc436bd4`. It retains client-go v0.37.1,
-controller-runtime v0.25.2, Go 1.26.3, the upstream manager entry point, and the
-operator's native reconciliation concurrency. The operator does not expose a
-worker-count setting, so the profile does not add one.
+OpenTelemetry Operator v0.162.0 at commit
+`989089bf5c75d78fdc6004147f97d972fc436bd4`, with client-go v0.37.1,
+controller-runtime v0.25.2 and Go 1.26.3. The operator has no worker-count
+setting, so the profile adds none.
 
-The `operator.clusterobservability` feature gate is enabled. The official
-release resources and the separately shipped alpha ClusterObservability CRD are
-downloaded from the pinned release and commit and checked with SHA256. The
-official cert-manager v1.21.3 dependency supplies the conversion and admission
+`deploy.sh` downloads the release resources and the alpha ClusterObservability
+CRD from the pinned release, checks them by SHA256, and enables the
+`operator.clusterobservability` feature gate. cert-manager v1.21.3 provides the
 webhook certificate. Only the manager Deployment is replaced with the Sieve
-image and moved to `default`; native webhooks, RBAC, resource builders, and
-controller logic remain enabled.
+image and moved to `default`.
 
-## Ownership handoff workload
+## Workloads
 
-`cluster-ownership-handoff` creates one ClusterObservability object and waits
-for its agent Collector, cluster Collector, Instrumentation object, DaemonSet,
-and StatefulSet to become ready with a complete ownership chain. It then deletes
-and recreates the parent under the same name.
+Both workloads create a ClusterObservability object and wait for its agent
+Collector, cluster Collector, Instrumentation, DaemonSet and StatefulSet to be
+ready and correctly owned. They also create the standalone TargetAllocator the
+upstream end-to-end fixture needs. Then they delete and recreate the parent
+under the same name.
 
-The workload also creates the standalone TargetAllocator required by the
-upstream ClusterObservability end-to-end fixture. Its image is pinned to the
-operator release and loaded into the isolated node before the workload starts.
+| Workload | What it checks |
+| --- | --- |
+| `cluster-ownership-handoff` | Kubernetes deletes the old children before the replacement is created, and the replacement owns new ones. |
+| `cluster-ownership-handoff-blocked` | A ValidatingAdmissionPolicy denies deletion of the two generated Collectors. The replacement may report Ready only if all three direct children name it as controller owner. |
 
-The normal control waits for Kubernetes to delete every old child before it
-creates the replacement parent. The fault form sets
-`SIEVE_OTEL_BLOCK_COLLECTOR_DELETE=1`. It installs a synthetic
-ValidatingAdmissionPolicy that denies deletion of only the two generated
-OpenTelemetryCollector objects. Instrumentation deletion remains allowed. The
-workload independently records the accepted parent deletion, a denied dry-run
-child deletion, old and new UIDs, owner references, native status, underlying
-workload readiness, and controller Pod identity.
+The blocked workload polls a server-side dry run until the API server enforces
+the policy, and again after switching the binding to Audit, before it checks
+recovery. It records the parent deletion, the denied dry run, old and new UIDs,
+owner references, status, workload readiness and the controller Pod identity.
 
-Creating an admission policy does not prove that API-server enforcement is
-active. Before deleting the parent, the workload polls a server-side dry run
-until it observes the policy's exact denial message. After changing the binding
-to Audit, it polls the same dry run until deletion is allowed before checking
-recovery.
+## Write-denial cases
 
-A replacement parent may report Ready only if all three direct children have
-its UID as their controller owner. A stable terminal disagreement is a semantic
-failure, not a harness timeout. The policy binding is changed to Audit after the
-measurement so garbage collection can retry. Recovery requires new or adopted
-children owned by the replacement parent.
+Cases: `collectors-delete`. See [write denial](../../docs/write-denial.md).
 
-The initial bounded campaign permits five workload executions and one
-deletion-denial fault, with zero automatic retries: one vanilla qualification,
-two fresh learning runs, one matched test-image control, and one fault run.
-Every launched workload counts, including setup failures. If the fault stops
-before the parent is deleted because admission enforcement has not yet become
-active, a preserved budget amendment may authorize one deliberate replacement
-run after the propagation check is fixed. This is not an automatic retry.
+## Running
 
 ```sh
-uv run --locked sieve build -c opentelemetry-operator -m all -r sieve-lab
-uv run --locked sieve vanilla -c opentelemetry-operator -w cluster-ownership-handoff -r sieve-lab
-uv run --locked sieve learn -c opentelemetry-operator -w cluster-ownership-handoff --build-oracle -r sieve-lab
-uv run --locked sieve test -c opentelemetry-operator -p PLAN -r sieve-lab
-SIEVE_OTEL_BLOCK_COLLECTOR_DELETE=1 uv run --locked sieve test -c opentelemetry-operator -p PLAN -r sieve-lab
+uv run --locked sieve build -c opentelemetry-operator -m all -r REGISTRY
+uv run --locked sieve vanilla -c opentelemetry-operator -w cluster-ownership-handoff -r REGISTRY
+uv run --locked sieve vanilla -c opentelemetry-operator -w cluster-ownership-handoff-blocked -r REGISTRY
+uv run --locked sieve learn -c opentelemetry-operator -w cluster-ownership-handoff --build-oracle -r REGISTRY
+uv run --locked sieve test -c opentelemetry-operator -p PLAN -r REGISTRY
 ```
-
-Only successful controls may produce learned references. Instrumentation must
-be qualified from trace observations before fault results are interpreted. A
-completed coordinator or a configured admission policy does not establish the
-fault. The retained deletion probe must show that the Kubernetes API server
-actually rejected deletion of the named Collector child.

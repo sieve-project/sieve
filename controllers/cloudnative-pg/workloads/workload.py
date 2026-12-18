@@ -6,7 +6,7 @@ ROUTES = {
     **WRITE_DENIAL,
     "failover-quorum-update": lazy("quorum:main"),
     "rolling-config-update": lazy("rolling:main"),
-    "default-metrics-lease": lazy("metrics_lease:main"),
+    "default-metrics-lease*": lazy("metrics_lease:main"),
     "ca-secret-bootstrap": lazy("bootstrap:main"),
     "pooler-replacement*": lazy("replacement:main"),
 }

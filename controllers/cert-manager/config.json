@@ -6,15 +6,6 @@
     "client_go_version": "v0.36.2",
     "dockerfile_path": "hack/containers/Containerfile.controller",
     "controller_image_name": "sieve-cert-manager:latest",
-    "annotated_reconcile_functions": {
-        "pkg/controller/certificates/trigger/trigger_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/trigger.(*controller).ProcessItem",
-        "pkg/controller/certificates/keymanager/keymanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/keymanager.(*controller).ProcessItem",
-        "pkg/controller/certificates/requestmanager/requestmanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/requestmanager.(*controller).ProcessItem",
-        "pkg/controller/certificates/issuing/issuing_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/issuing.(*controller).ProcessItem",
-        "pkg/controller/certificates/readiness/readiness_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/readiness.(*controller).ProcessItem",
-        "pkg/controller/certificates/revisionmanager/revisionmanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/revisionmanager.(*controller).ProcessItem",
-        "pkg/controller/issuers/controller.go": "github.com/cert-manager/cert-manager/pkg/controller/issuers.(*controller).ProcessItem"
-    },
     "test_command": [
         "python3",
         "controllers/cert-manager/workloads/workload.py"
@@ -27,8 +18,18 @@
         "order",
         "challenge"
     ],
+    "annotated_reconcile_functions": {
+        "pkg/controller/certificates/trigger/trigger_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/trigger.(*controller).ProcessItem",
+        "pkg/controller/certificates/keymanager/keymanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/keymanager.(*controller).ProcessItem",
+        "pkg/controller/certificates/requestmanager/requestmanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/requestmanager.(*controller).ProcessItem",
+        "pkg/controller/certificates/issuing/issuing_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/issuing.(*controller).ProcessItem",
+        "pkg/controller/certificates/readiness/readiness_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/readiness.(*controller).ProcessItem",
+        "pkg/controller/certificates/revisionmanager/revisionmanager_controller.go": "github.com/cert-manager/cert-manager/pkg/controller/certificates/revisionmanager.(*controller).ProcessItem",
+        "pkg/controller/issuers/controller.go": "github.com/cert-manager/cert-manager/pkg/controller/issuers.(*controller).ProcessItem"
+    },
     "controller_pod_label": "cert-manager",
     "controller_deployment_file_path": "controllers/cert-manager/deploy/operator.yaml",
+    "container_name": "cert-manager-controller",
     "test_setting": {
         "delete-child": {
             "num_workers": 0,
@@ -91,61 +92,8 @@
             "generated_name_prefixes": [
                 "secret/default/sieve-certificate-*"
             ]
-        },
-        "bounded-sequences": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-settled": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-settled": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-remove-readd-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-remove-readd-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-restore-value-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-restore-value-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-remove-readd-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-remove-readd-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-restore-value-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-restore-value-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
         }
     },
-    "container_name": "cert-manager-controller",
     "metadata_subject": {
         "kind": "Certificate",
         "resource": "certificate",

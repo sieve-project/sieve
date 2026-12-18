@@ -34,12 +34,9 @@ workload invocations accept `--repair-timeout SECONDS`.
 Successful repair is checked for another 15 seconds before finishing;
 `--settle-seconds SECONDS` controls that interval for direct invocations.
 
-The pinned controller watches StringSecret changes rather than owned Secrets.
-Its documented contract describes parent-triggered creation and updates.
-Missing unchanged-parent repair is a credible reconciliation-bug candidate;
-README ambiguity alone does not establish that this behavior is intentional.
-Run these workloads without faults first; do not learn an oracle from a failed
-baseline or change the parent to force repair.
+The pinned controller watches StringSecret changes rather than owned Secrets,
+so a Secret changed without a parent change may not be repaired. Run these
+workloads without faults first, and do not learn an oracle from a failed run.
 
 ## Build and run
 

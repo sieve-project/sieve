@@ -19,8 +19,8 @@
         "pkg/controllers/secretstore/secretstore_controller.go": "github.com/external-secrets/external-secrets/pkg/controllers/secretstore.(*StoreReconciler).Reconcile"
     },
     "controller_pod_label": "external-secrets",
-    "container_name": "external-secrets",
     "controller_deployment_file_path": "controllers/external-secrets/deploy/operator.yaml",
+    "container_name": "external-secrets",
     "test_setting": {
         "delete-child": {
             "num_workers": 0
@@ -39,58 +39,6 @@
         "miss-child-updates": {
             "num_workers": 0,
             "independent_updates": true
-        },
-        "bounded-sequences": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-settled": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-settled": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-remove-readd-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-remove-readd-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-restore-value-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-restore-value-at-2-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-remove-readd-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-remove-readd-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-labels-restore-value-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
-        },
-        "metadata-annotations-restore-value-at-1-overlap": {
-            "num_workers": 0,
-            "write_trigger": "occurrence"
         }
     },
     "metadata_subject": {

@@ -36,7 +36,7 @@ state = json.loads(state_path.read_text()) if state_path.exists() else {
 args = sys.argv[1:]
 if args[:2] == ["--namespace", "default"]:
     args = args[2:]
-block_deletion = os.environ.get("SIEVE_OTEL_BLOCK_COLLECTOR_DELETE") == "1"
+block_deletion = os.environ.get("FAKE_OTEL_BLOCK_DELETE") == "1"
 
 
 def save():
@@ -230,13 +230,15 @@ raise SystemExit("unexpected kubectl command: " + repr(args))
         "OTEL_OWNERSHIP_STATE": str(tmp_path / "state.json"),
     }
     if block_deletion:
-        environment["SIEVE_OTEL_BLOCK_COLLECTOR_DELETE"] = "1"
+        environment["FAKE_OTEL_BLOCK_DELETE"] = "1"
 
     result = subprocess.run(
         [
             sys.executable,
             str(ROOT / "controllers/opentelemetry-operator/workloads/workload.py"),
-            "cluster-ownership-handoff",
+            "cluster-ownership-handoff-blocked"
+            if block_deletion
+            else "cluster-ownership-handoff",
             str(output),
             "--timeout",
             "2.5",
@@ -356,7 +358,7 @@ raise SystemExit("unexpected kubectl command: " + repr(args))
         [
             sys.executable,
             str(ROOT / "controllers/opentelemetry-operator/workloads/workload.py"),
-            "cluster-ownership-handoff",
+            "cluster-ownership-handoff-blocked",
             str(output),
             "--timeout",
             "0.1",
@@ -368,7 +370,7 @@ raise SystemExit("unexpected kubectl command: " + repr(args))
         env={
             **os.environ,
             "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
-            "SIEVE_OTEL_BLOCK_COLLECTOR_DELETE": "1",
+            "FAKE_OTEL_BLOCK_DELETE": "1",
         },
         capture_output=True,
         text=True,

@@ -10,7 +10,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKLOAD = ROOT / "controllers/cloudnative-pg/workloads/workload.py"
-BLOCK_ENV = "SIEVE_CNPG_BLOCK_DEFAULT_MONITORING"
 
 # A small model of the Kubernetes API and of the operator's
 # createPostgresClusterObjects step. FAKE_CNPG_MODE selects the operator:
@@ -192,15 +191,11 @@ def run_workload(tmp_path, *, block, mode="affected", kubectl=None):
         "CNPG_STATE": str(tmp_path / "state.json"),
         "FAKE_CNPG_MODE": mode,
     }
-    if block:
-        env[BLOCK_ENV] = "1"
-    else:
-        env.pop(BLOCK_ENV, None)
     result = subprocess.run(
         [
             sys.executable,
             str(WORKLOAD),
-            "default-metrics-lease",
+            "default-metrics-lease-blocked" if block else "default-metrics-lease",
             str(output),
             "--ready-timeout",
             "1",
@@ -350,7 +345,10 @@ def test_release_profile_builds_v1_30_2_with_the_shared_workload():
     assert config.kubernetes_version == base.kubernetes_version
     assert config.annotated_reconcile_functions == base.annotated_reconcile_functions
     assert config.test_command == base.test_command
-    assert set(config.test_setting) == {"default-metrics-lease"}
+    assert set(config.test_setting) == {
+        "default-metrics-lease",
+        "default-metrics-lease-blocked",
+    }
     assert config.controller_pod_label == config.controller_name
 
     build = (profile / "build/build.sh").read_text()

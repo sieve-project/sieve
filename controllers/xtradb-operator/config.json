@@ -38,13 +38,6 @@
             "num_workers": 4
         }
     },
-    "state_update_summary_checker_mask": {
-        "*": [
-            "pod/default/xtradb-cluster-pxc-0",
-            "pod/default/xtradb-cluster-pxc-1",
-            "pod/default/xtradb-cluster-pxc-2"
-        ]
-    },
     "end_state_checker_mask": {
         "*": {
             "pod/*/*": [
@@ -106,5 +99,12 @@
                 ]
             ]
         }
+    },
+    "state_update_summary_checker_mask": {
+        "*": [
+            "pod/default/xtradb-cluster-pxc-0",
+            "pod/default/xtradb-cluster-pxc-1",
+            "pod/default/xtradb-cluster-pxc-2"
+        ]
     }
 }
