@@ -1,4 +1,4 @@
-FROM quay.io/prometheus/busybox-linux-amd64@sha256:ea38411e568ddef8ddf8ee0765697b9d33182c0ff07e6a84a80180bd35fc4f22
+FROM quay.io/prometheus/busybox-linux-amd64@sha256:848b075770d73658e0786d4923e1f247335b3e99837170395da8b2a4141ba5c2
 
 COPY --chmod=0755 operator /bin/operator
 

@@ -90,6 +90,11 @@ def parser():
         action="store_true",
         help="Report physical and semantic evidence separately from raw alarms",
     )
+    denial_report = commands.add_parser(
+        "denial-report", help="Summarize write-denial verdicts under a result root"
+    )
+    denial_report.add_argument("--results", type=Path)
+    denial_report.add_argument("--json", action="store_true")
     commands.add_parser("doctor", help="Check external tools and Python dependencies")
     plan_check = commands.add_parser(
         "check-plans", help="Compare learned plans with historical reproductions"
@@ -324,6 +329,10 @@ def _dispatch(arguments, root, common):
             if arguments.proofs
             else report(directory)
         )
+    if arguments.command == "denial-report":
+        from sieve_tool.testing.write_catalog import print_report
+
+        return print_report(arguments.results or root / "runs/vanilla", arguments.json)
     if arguments.command == "controller":
         from sieve_tool.scaffold import create
 

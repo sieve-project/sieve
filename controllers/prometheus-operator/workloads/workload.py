@@ -653,6 +653,12 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
+        from denial_target import ADAPTER
+
+        from sieve_tool.testing.write_denial import main as write_denial_main
+
+        return write_denial_main(sys.argv[1:], ADAPTER)
     args = parse_args()
     evidence_path = args.output.with_name("ownership-handoff.json")
     try:

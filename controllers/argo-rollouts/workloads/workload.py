@@ -322,6 +322,128 @@ def save_evidence(output: Path, evidence: dict[str, Any]) -> None:
     )
 
 
+def service_manifest(name: str) -> dict[str, Any]:
+    return {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {"name": name},
+        "spec": {
+            "selector": {"app": ROLLOUT},
+            "ports": [{"name": "http", "port": 80, "targetPort": "http"}],
+        },
+    }
+
+
+def analysis_template_manifest() -> dict[str, Any]:
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "AnalysisTemplate",
+        "metadata": {"name": ANALYSIS_TEMPLATE},
+        "spec": {
+            "metrics": [
+                {
+                    "name": "deterministic-failure",
+                    "count": 1,
+                    "provider": {
+                        "job": {
+                            "spec": {
+                                "backoffLimit": 0,
+                                "template": {
+                                    "spec": {
+                                        "restartPolicy": "Never",
+                                        "containers": [
+                                            {
+                                                "name": "fail",
+                                                "image": "busybox:1.37.0",
+                                                "imagePullPolicy": "IfNotPresent",
+                                                "command": [
+                                                    "/bin/sh",
+                                                    "-c",
+                                                    "sleep 8; exit 1",
+                                                ],
+                                            }
+                                        ],
+                                    }
+                                },
+                            }
+                        }
+                    },
+                }
+            ]
+        },
+    }
+
+
+def rollout_manifest(*, post_promotion_analysis: bool = True) -> dict[str, Any]:
+    rollout: dict[str, Any] = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Rollout",
+        "metadata": {"name": ROLLOUT},
+        "spec": {
+            "replicas": 1,
+            "revisionHistoryLimit": 2,
+            "selector": {"matchLabels": {"app": ROLLOUT}},
+            "strategy": {
+                "blueGreen": {
+                    "activeService": ACTIVE_SERVICE,
+                    "previewService": PREVIEW_SERVICE,
+                    "autoPromotionEnabled": True,
+                    "postPromotionAnalysis": {
+                        "templates": [{"templateName": ANALYSIS_TEMPLATE}]
+                    },
+                }
+            },
+            "template": {
+                "metadata": {
+                    "labels": {
+                        "app": ROLLOUT,
+                        "sieve.io/revision": REVISION_1,
+                    }
+                },
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "http",
+                            "image": "busybox:1.37.0",
+                            "imagePullPolicy": "IfNotPresent",
+                            "command": ["/bin/sh", "-c"],
+                            "args": [
+                                "mkdir -p /www; "
+                                "printf '%s' \"$REVISION\" > /www/index.html; "
+                                "exec httpd -f -p 8080 -h /www"
+                            ],
+                            "env": [{"name": "REVISION", "value": REVISION_1}],
+                            "ports": [{"name": "http", "containerPort": 8080}],
+                            "readinessProbe": {
+                                "httpGet": {"path": "/", "port": "http"},
+                                "periodSeconds": 1,
+                                "failureThreshold": 30,
+                            },
+                        }
+                    ]
+                },
+            },
+        },
+    }
+    if not post_promotion_analysis:
+        del rollout["spec"]["strategy"]["blueGreen"]["postPromotionAnalysis"]
+    return rollout
+
+
+REVISION_2_PATCH = [
+    {
+        "op": "replace",
+        "path": "/spec/template/metadata/labels/sieve.io~1revision",
+        "value": REVISION_2,
+    },
+    {
+        "op": "replace",
+        "path": "/spec/template/spec/containers/0/env/0/value",
+        "value": REVISION_2,
+    },
+]
+
+
 def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     validate_controller(evidence)
     evidence["status"] = "setup-failed"
@@ -331,116 +453,11 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
         return value
 
     for name in (ACTIVE_SERVICE, PREVIEW_SERVICE):
-        accept(
-            apply(
-                {
-                    "apiVersion": "v1",
-                    "kind": "Service",
-                    "metadata": {"name": name},
-                    "spec": {
-                        "selector": {"app": ROLLOUT},
-                        "ports": [{"name": "http", "port": 80, "targetPort": "http"}],
-                    },
-                }
-            )
-        )
+        accept(apply(service_manifest(name)))
 
-    accept(
-        apply(
-            {
-                "apiVersion": "argoproj.io/v1alpha1",
-                "kind": "AnalysisTemplate",
-                "metadata": {"name": ANALYSIS_TEMPLATE},
-                "spec": {
-                    "metrics": [
-                        {
-                            "name": "deterministic-failure",
-                            "count": 1,
-                            "provider": {
-                                "job": {
-                                    "spec": {
-                                        "backoffLimit": 0,
-                                        "template": {
-                                            "spec": {
-                                                "restartPolicy": "Never",
-                                                "containers": [
-                                                    {
-                                                        "name": "fail",
-                                                        "image": "busybox:1.37.0",
-                                                        "imagePullPolicy": "IfNotPresent",
-                                                        "command": [
-                                                            "/bin/sh",
-                                                            "-c",
-                                                            "sleep 8; exit 1",
-                                                        ],
-                                                    }
-                                                ],
-                                            }
-                                        },
-                                    }
-                                }
-                            },
-                        }
-                    ]
-                },
-            }
-        )
-    )
+    accept(apply(analysis_template_manifest()))
 
-    accept(
-        apply(
-            {
-                "apiVersion": "argoproj.io/v1alpha1",
-                "kind": "Rollout",
-                "metadata": {"name": ROLLOUT},
-                "spec": {
-                    "replicas": 1,
-                    "revisionHistoryLimit": 2,
-                    "selector": {"matchLabels": {"app": ROLLOUT}},
-                    "strategy": {
-                        "blueGreen": {
-                            "activeService": ACTIVE_SERVICE,
-                            "previewService": PREVIEW_SERVICE,
-                            "autoPromotionEnabled": True,
-                            "postPromotionAnalysis": {
-                                "templates": [{"templateName": ANALYSIS_TEMPLATE}]
-                            },
-                        }
-                    },
-                    "template": {
-                        "metadata": {
-                            "labels": {
-                                "app": ROLLOUT,
-                                "sieve.io/revision": REVISION_1,
-                            }
-                        },
-                        "spec": {
-                            "containers": [
-                                {
-                                    "name": "http",
-                                    "image": "busybox:1.37.0",
-                                    "imagePullPolicy": "IfNotPresent",
-                                    "command": ["/bin/sh", "-c"],
-                                    "args": [
-                                        "mkdir -p /www; "
-                                        "printf '%s' \"$REVISION\" > /www/index.html; "
-                                        "exec httpd -f -p 8080 -h /www"
-                                    ],
-                                    "env": [{"name": "REVISION", "value": REVISION_1}],
-                                    "ports": [{"name": "http", "containerPort": 8080}],
-                                    "readinessProbe": {
-                                        "httpGet": {"path": "/", "port": "http"},
-                                        "periodSeconds": 1,
-                                        "failureThreshold": 30,
-                                    },
-                                }
-                            ]
-                        },
-                    },
-                },
-            }
-        )
-    )
+    accept(apply(rollout_manifest()))
 
     def sample_until(
         predicate: Callable[[dict[str, Any]], bool],
@@ -485,18 +502,7 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     evidence["initial"] = initial
 
     evidence["status"] = "promotion-incomplete"
-    patch = [
-        {
-            "op": "replace",
-            "path": "/spec/template/metadata/labels/sieve.io~1revision",
-            "value": REVISION_2,
-        },
-        {
-            "op": "replace",
-            "path": "/spec/template/spec/containers/0/env/0/value",
-            "value": REVISION_2,
-        },
-    ]
+    patch = REVISION_2_PATCH
     evidence["revision2Patch"] = json.loads(
         kubectl(
             "patch",
@@ -536,6 +542,12 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
+        from denial_target import ADAPTER
+
+        from sieve_tool.testing.write_denial import main as write_denial_main
+
+        return write_denial_main(sys.argv[1:], ADAPTER)
     args = parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, Any] = {

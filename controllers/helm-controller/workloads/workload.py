@@ -456,6 +456,139 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+def source_server_manifests(charts: dict[str, bytes]) -> list[dict[str, Any]]:
+    return [
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": SOURCE_SERVER},
+            "binaryData": {
+                name: base64.b64encode(body).decode() for name, body in charts.items()
+            },
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {"name": SOURCE_SERVER},
+            "spec": {
+                "selector": {"app": SOURCE_SERVER},
+                "ports": [{"port": 8080, "targetPort": 8080}],
+            },
+        },
+        {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {"name": SOURCE_SERVER},
+            "spec": {
+                "replicas": 1,
+                "selector": {"matchLabels": {"app": SOURCE_SERVER}},
+                "template": {
+                    "metadata": {"labels": {"app": SOURCE_SERVER}},
+                    "spec": {
+                        "containers": [
+                            {
+                                "name": "http",
+                                "image": "busybox:1.37.0",
+                                "command": [
+                                    "httpd",
+                                    "-f",
+                                    "-p",
+                                    "8080",
+                                    "-h",
+                                    "/www",
+                                ],
+                                "volumeMounts": [
+                                    {"name": "charts", "mountPath": "/www"}
+                                ],
+                            }
+                        ],
+                        "volumes": [
+                            {
+                                "name": "charts",
+                                "configMap": {"name": SOURCE_SERVER},
+                            }
+                        ],
+                    },
+                },
+            },
+        },
+    ]
+
+
+def helmchart_manifest() -> dict[str, Any]:
+    return {
+        "apiVersion": "source.toolkit.fluxcd.io/v1",
+        "kind": "HelmChart",
+        "metadata": {"name": SOURCE},
+        "spec": {
+            "interval": "1h",
+            "chart": "./synthetic",
+            "sourceRef": {"kind": "GitRepository", "name": "synthetic"},
+        },
+    }
+
+
+def chart_artifact_status(
+    generation: int, filename: str, sha256: str, size: int, revision: str
+) -> dict[str, Any]:
+    """The HelmChart status a source-controller would write for an artifact."""
+    return {
+        "status": {
+            "observedGeneration": generation,
+            "conditions": [
+                {
+                    "type": "Ready",
+                    "status": "True",
+                    "reason": "ChartPullSucceeded",
+                    "message": "synthetic chart is ready",
+                    "observedGeneration": generation,
+                    "lastTransitionTime": "2026-11-11T00:00:00Z",
+                }
+            ],
+            "artifact": {
+                "digest": "sha256:" + sha256,
+                "lastUpdateTime": "2026-11-11T00:00:00Z",
+                "path": f"helmchart/default/{SOURCE}/{filename}",
+                "revision": revision,
+                "size": size,
+                "url": (
+                    f"http://{SOURCE_SERVER}.default.svc.cluster.local:8080/" + filename
+                ),
+            },
+        }
+    }
+
+
+def helmrelease_manifest() -> dict[str, Any]:
+    return {
+        "apiVersion": "helm.toolkit.fluxcd.io/v2",
+        "kind": "HelmRelease",
+        "metadata": {"name": RELEASE},
+        "spec": {
+            "interval": "1m",
+            "timeout": "1m",
+            "releaseName": RELEASE,
+            "targetNamespace": "default",
+            "storageNamespace": "default",
+            "chartRef": {
+                "kind": "HelmChart",
+                "name": SOURCE,
+                "namespace": "default",
+            },
+            "upgrade": {
+                "timeout": "1m",
+                "strategy": {"name": "RemediateOnFailure"},
+                "remediation": {
+                    "retries": 0,
+                    "strategy": "rollback",
+                    "remediateLastFailure": True,
+                },
+            },
+            "rollback": {"timeout": "1m"},
+        },
+    }
+
+
 def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
     deployment = get("deployment", "helm-controller")
     if deployment is None:
@@ -491,87 +624,11 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
             "sha256": hashlib.sha256(body).hexdigest(),
         }
 
-    evidence["accepted"].append(
-        apply(
-            {
-                "apiVersion": "v1",
-                "kind": "ConfigMap",
-                "metadata": {"name": SOURCE_SERVER},
-                "binaryData": {
-                    name: base64.b64encode(body).decode()
-                    for name, body in charts.items()
-                },
-            }
-        )
-    )
-    evidence["accepted"].append(
-        apply(
-            {
-                "apiVersion": "v1",
-                "kind": "Service",
-                "metadata": {"name": SOURCE_SERVER},
-                "spec": {
-                    "selector": {"app": SOURCE_SERVER},
-                    "ports": [{"port": 8080, "targetPort": 8080}],
-                },
-            }
-        )
-    )
-    evidence["accepted"].append(
-        apply(
-            {
-                "apiVersion": "apps/v1",
-                "kind": "Deployment",
-                "metadata": {"name": SOURCE_SERVER},
-                "spec": {
-                    "replicas": 1,
-                    "selector": {"matchLabels": {"app": SOURCE_SERVER}},
-                    "template": {
-                        "metadata": {"labels": {"app": SOURCE_SERVER}},
-                        "spec": {
-                            "containers": [
-                                {
-                                    "name": "http",
-                                    "image": "busybox:1.37.0",
-                                    "command": [
-                                        "httpd",
-                                        "-f",
-                                        "-p",
-                                        "8080",
-                                        "-h",
-                                        "/www",
-                                    ],
-                                    "volumeMounts": [
-                                        {"name": "charts", "mountPath": "/www"}
-                                    ],
-                                }
-                            ],
-                            "volumes": [
-                                {
-                                    "name": "charts",
-                                    "configMap": {"name": SOURCE_SERVER},
-                                }
-                            ],
-                        },
-                    },
-                },
-            }
-        )
-    )
+    for manifest in source_server_manifests(charts):
+        evidence["accepted"].append(apply(manifest))
     kubectl("rollout", "status", f"deployment/{SOURCE_SERVER}", "--timeout=120s")
 
-    source = apply(
-        {
-            "apiVersion": "source.toolkit.fluxcd.io/v1",
-            "kind": "HelmChart",
-            "metadata": {"name": SOURCE},
-            "spec": {
-                "interval": "1h",
-                "chart": "./synthetic",
-                "sourceRef": {"kind": "GitRepository", "name": "synthetic"},
-            },
-        }
-    )
+    source = apply(helmchart_manifest())
     evidence["accepted"].append(source)
 
     def publish(filename: str, revision: str) -> dict[str, Any]:
@@ -579,69 +636,20 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
         result = patch(
             "helmchart",
             SOURCE,
-            {
-                "status": {
-                    "observedGeneration": source["metadata"]["generation"],
-                    "conditions": [
-                        {
-                            "type": "Ready",
-                            "status": "True",
-                            "reason": "ChartPullSucceeded",
-                            "message": "synthetic chart is ready",
-                            "observedGeneration": source["metadata"]["generation"],
-                            "lastTransitionTime": "2026-11-11T00:00:00Z",
-                        }
-                    ],
-                    "artifact": {
-                        "digest": "sha256:" + chart["sha256"],
-                        "lastUpdateTime": "2026-11-11T00:00:00Z",
-                        "path": f"helmchart/default/{SOURCE}/{filename}",
-                        "revision": revision,
-                        "size": chart["bytes"],
-                        "url": (
-                            f"http://{SOURCE_SERVER}.default.svc.cluster.local:8080/"
-                            + filename
-                        ),
-                    },
-                }
-            },
+            chart_artifact_status(
+                source["metadata"]["generation"],
+                filename,
+                chart["sha256"],
+                chart["bytes"],
+                revision,
+            ),
             status=True,
         )
         evidence["accepted"].append(result)
         return result
 
     publish("revision-1.tgz", VERSION_1)
-    evidence["accepted"].append(
-        apply(
-            {
-                "apiVersion": "helm.toolkit.fluxcd.io/v2",
-                "kind": "HelmRelease",
-                "metadata": {"name": RELEASE},
-                "spec": {
-                    "interval": "1m",
-                    "timeout": "1m",
-                    "releaseName": RELEASE,
-                    "targetNamespace": "default",
-                    "storageNamespace": "default",
-                    "chartRef": {
-                        "kind": "HelmChart",
-                        "name": SOURCE,
-                        "namespace": "default",
-                    },
-                    "upgrade": {
-                        "timeout": "1m",
-                        "strategy": {"name": "RemediateOnFailure"},
-                        "remediation": {
-                            "retries": 0,
-                            "strategy": "rollback",
-                            "remediateLastFailure": True,
-                        },
-                    },
-                    "rollback": {"timeout": "1m"},
-                },
-            }
-        )
-    )
+    evidence["accepted"].append(apply(helmrelease_manifest()))
 
     def sample_until(
         predicate: Callable[[dict[str, Any]], bool],
@@ -696,6 +704,12 @@ def run(args: argparse.Namespace, evidence: dict[str, Any]) -> None:
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
+        from denial_target import ADAPTER
+
+        from sieve_tool.testing.write_denial import main as write_denial_main
+
+        return write_denial_main(sys.argv[1:], ADAPTER)
     args = parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, Any] = {

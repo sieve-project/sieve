@@ -33,6 +33,12 @@ EXPECTED_ROWS = [[i, f"ack-{i}"] for i in range(1, 33)]
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
+    if argv and argv[0].startswith("write-denial-"):
+        from denial_target import ADAPTER
+
+        from sieve_tool.testing.write_denial import main as write_denial_main
+
+        return write_denial_main(argv, ADAPTER)
     if argv and argv[0] == "failover-quorum-update":
         from quorum import main as quorum_main
 

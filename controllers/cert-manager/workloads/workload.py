@@ -335,6 +335,12 @@ class IndependentTarget(CertManagerTarget):
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments and arguments[0].startswith("write-denial-"):
+        from denial_target import ADAPTER
+
+        from sieve_tool.testing.write_denial import main as write_denial_main
+
+        return write_denial_main(arguments, ADAPTER)
     if arguments and arguments[0].startswith("metadata-"):
         from metadata_workload import main as run_metadata
 

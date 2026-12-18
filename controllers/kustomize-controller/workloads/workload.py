@@ -487,6 +487,12 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1].startswith("write-denial-"):
+        from denial_target import ADAPTER
+
+        from sieve_tool.testing.write_denial import main as write_denial_main
+
+        raise SystemExit(write_denial_main(sys.argv[1:], ADAPTER))
     if len(sys.argv) > 1 and sys.argv[1] in (
         "partial-apply-control",
         "partial-apply-rejected",
