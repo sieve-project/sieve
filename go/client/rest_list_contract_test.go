@@ -67,7 +67,7 @@ func TestDirectRESTListUsesCoordinatorArrayContract(t *testing.T) {
 		"metadata": map[string]interface{}{"resourceVersion": "613"},
 		"items":    nil,
 	}
-	NotifyTestAfterRestCall(1, "GET", "", "", "default", true, "secrets", "", "", emptyList, nil, nil)
+	NotifyTestAfterRestCall(1, "GET", "", "", "default", true, "secret", "", "", emptyList, nil, nil)
 	select {
 	case objects := <-handler.lists:
 		if len(objects) != 0 {
@@ -84,7 +84,7 @@ func TestDirectRESTListUsesCoordinatorArrayContract(t *testing.T) {
 			"namespace": "default",
 		},
 	}
-	NotifyTestAfterRestCall(2, "GET", "", "", "default", true, "secrets", "", "", map[string]interface{}{
+	NotifyTestAfterRestCall(2, "GET", "", "", "default", true, "secret", "", "", map[string]interface{}{
 		"metadata": map[string]interface{}{"resourceVersion": "655"},
 		"items":    []interface{}{existing},
 	}, nil, nil)
@@ -108,7 +108,7 @@ func TestDirectRESTListUsesCoordinatorArrayContract(t *testing.T) {
 			"namespace": "default",
 		},
 	}}
-	NotifyTestAfterRestCall(3, "POST", "", "", "default", true, "secrets", "", "", target, nil, nil)
+	NotifyTestAfterRestCall(3, "POST", "", "", "default", true, "secret", "", "", target, nil, nil)
 	select {
 	case key := <-handler.writes:
 		if key != "secret/default/sh.helm.release.v1.sieve-upgrade.v2" {

@@ -1,6 +1,12 @@
 package rest
 
-import sieve "sieve.client"
+import (
+	"net/http"
+
+	sieve "sieve.client"
+)
+
+type RESTClient struct{ Client *http.Client }
 
 type Result struct {
 	value interface{}
@@ -11,6 +17,7 @@ func (r Result) Get() (interface{}, error) { return r.value, r.err }
 func (r Result) Error() error              { return r.err }
 
 type Request struct {
+	c                                                                         *RESTClient
 	verb, pathPrefix, subpath, namespace, resource, resourceName, subresource string
 	namespaceSet                                                              bool
 	obj                                                                       interface{} //sieve
@@ -24,9 +31,10 @@ func (r *Request) Body(obj interface{}) *Request {
 }
 func (r *Request) request() Result { return Result{value: r.payload} }
 func (r *Request) Do() Result {
-	operationID := sieve.NotifyTestBeforeRestCall(r.verb, r.pathPrefix, r.subpath, r.namespace, r.namespaceSet, r.resource, r.resourceName, r.subresource, r.obj) //sieve
+	sieveResourceType := sieve.ResolveResourceType("test", r, r.c, r.pathPrefix, r.resource)                                                                             //sieve
+	operationID := sieve.NotifyTestBeforeRestCall(r.verb, r.pathPrefix, r.subpath, r.namespace, r.namespaceSet, sieveResourceType, r.resourceName, r.subresource, r.obj) //sieve
 	result := r.request()
-	resultObj, decodingError := result.Get()                                                                                                                                                      //sieve
-	sieve.NotifyTestAfterRestCall(operationID, r.verb, r.pathPrefix, r.subpath, r.namespace, r.namespaceSet, r.resource, r.resourceName, r.subresource, resultObj, decodingError, result.Error()) //sieve
+	resultObj, decodingError := result.Get()                                                                                                                                                             //sieve
+	sieve.NotifyTestAfterRestCall(operationID, r.verb, r.pathPrefix, r.subpath, r.namespace, r.namespaceSet, sieveResourceType, r.resourceName, r.subresource, resultObj, decodingError, result.Error()) //sieve
 	return result
 }

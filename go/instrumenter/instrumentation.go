@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dave/dst"
@@ -97,6 +98,17 @@ func insertStmt(list *[]dst.Stmt, index int, instrumentation dst.Stmt) {
 func insertDecl(list *[]dst.Decl, index int, instrumentation dst.Decl) {
 	*list = append((*list)[:index+1], (*list)[index:]...)
 	(*list)[index] = instrumentation
+}
+
+func structHasField(structType *dst.StructType, name string) bool {
+	for _, field := range structType.Fields.List {
+		for _, ident := range field.Names {
+			if ident.Name == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func insertField(list *[]*dst.Field, index int, instrumentation *dst.Field) {
@@ -254,10 +266,19 @@ func instrumentRequestGoForAll(ifilepath, ofilepath, mode string) {
 	f := parseSourceFile(ifilepath, "rest", map[string]string{})
 
 	_, _, typeDecl := findTypeDecl(f, "Request")
+	// restClientExpr is how this client-go version's Request reaches the API
+	// server, used by sieve.ResolveResourceType for discovery: newer versions
+	// keep a *RESTClient in r.c, versions before v0.17 an HTTPClient in r.client.
+	restClientExpr := "nil"
 	if typeDecl != nil {
 		log.Println("Find the typeDecl")
 		log.Printf("%T\n", typeDecl.Type)
 		if structType, ok := typeDecl.Type.(*dst.StructType); ok {
+			if structHasField(structType, "c") {
+				restClientExpr = "r.c"
+			} else if structHasField(structType, "client") {
+				restClientExpr = "r.client"
+			}
 			instrField := &dst.Field{
 				Names: []*dst.Ident{{Name: "obj"}},
 				Type:  &dst.Ident{Name: "interface{}"},
@@ -287,17 +308,31 @@ func instrumentRequestGoForAll(ifilepath, ofilepath, mode string) {
 	funNameAfter := "Notify" + mode + "AfterRestCall"
 	if funcDecl != nil {
 
+		// Resolve the plural REST resource to the lowercase Kind once, before
+		// both hooks, so REST keys match the keys the cache hooks build.
+		resourceTypeVar := "sieveResourceType"
+		instrResolveResourceType := &dst.AssignStmt{
+			Lhs: []dst.Expr{&dst.Ident{Name: resourceTypeVar}},
+			Rhs: []dst.Expr{&dst.CallExpr{
+				Fun:  &dst.Ident{Name: "ResolveResourceType", Path: "sieve.client"},
+				Args: []dst.Expr{&dst.BasicLit{Kind: token.STRING, Value: strconv.Quote(strings.ToLower(mode))}, &dst.Ident{Name: "r"}, &dst.Ident{Name: restClientExpr}, &dst.Ident{Name: "r.pathPrefix"}, &dst.Ident{Name: "r.resource"}},
+			}},
+			Tok: token.DEFINE,
+		}
+		instrResolveResourceType.Decs.End.Append("//sieve")
+		insertStmt(&funcDecl.Body.List, 0, instrResolveResourceType)
+
 		operationIDVar := "operationID"
 		instrNotifyLearnBeforeRestWrite := &dst.AssignStmt{
 			Lhs: []dst.Expr{&dst.Ident{Name: operationIDVar}},
 			Rhs: []dst.Expr{&dst.CallExpr{
 				Fun:  &dst.Ident{Name: funNameBefore, Path: "sieve.client"},
-				Args: []dst.Expr{&dst.Ident{Name: "r.verb"}, &dst.Ident{Name: "r.pathPrefix"}, &dst.Ident{Name: "r.subpath"}, &dst.Ident{Name: "r.namespace"}, &dst.Ident{Name: "r.namespaceSet"}, &dst.Ident{Name: "r.resource"}, &dst.Ident{Name: "r.resourceName"}, &dst.Ident{Name: "r.subresource"}, &dst.Ident{Name: "r.obj"}},
+				Args: []dst.Expr{&dst.Ident{Name: "r.verb"}, &dst.Ident{Name: "r.pathPrefix"}, &dst.Ident{Name: "r.subpath"}, &dst.Ident{Name: "r.namespace"}, &dst.Ident{Name: "r.namespaceSet"}, &dst.Ident{Name: resourceTypeVar}, &dst.Ident{Name: "r.resourceName"}, &dst.Ident{Name: "r.subresource"}, &dst.Ident{Name: "r.obj"}},
 			}},
 			Tok: token.DEFINE,
 		}
 		instrNotifyLearnBeforeRestWrite.Decs.End.Append("//sieve")
-		insertStmt(&funcDecl.Body.List, 0, instrNotifyLearnBeforeRestWrite)
+		insertStmt(&funcDecl.Body.List, 1, instrNotifyLearnBeforeRestWrite)
 
 		instruIndex := -1
 		for index, stmt := range funcDecl.Body.List {
@@ -333,7 +368,7 @@ func instrumentRequestGoForAll(ifilepath, ofilepath, mode string) {
 		instrNotifyLearnAfterRestWrite := &dst.ExprStmt{
 			X: &dst.CallExpr{
 				Fun:  &dst.Ident{Name: funNameAfter, Path: "sieve.client"},
-				Args: []dst.Expr{&dst.Ident{Name: operationIDVar}, &dst.Ident{Name: "r.verb"}, &dst.Ident{Name: "r.pathPrefix"}, &dst.Ident{Name: "r.subpath"}, &dst.Ident{Name: "r.namespace"}, &dst.Ident{Name: "r.namespaceSet"}, &dst.Ident{Name: "r.resource"}, &dst.Ident{Name: "r.resourceName"}, &dst.Ident{Name: "r.subresource"}, &dst.Ident{Name: "resultObj"}, &dst.Ident{Name: "decodingError"}, &dst.Ident{Name: "result.Error()"}},
+				Args: []dst.Expr{&dst.Ident{Name: operationIDVar}, &dst.Ident{Name: "r.verb"}, &dst.Ident{Name: "r.pathPrefix"}, &dst.Ident{Name: "r.subpath"}, &dst.Ident{Name: "r.namespace"}, &dst.Ident{Name: "r.namespaceSet"}, &dst.Ident{Name: resourceTypeVar}, &dst.Ident{Name: "r.resourceName"}, &dst.Ident{Name: "r.subresource"}, &dst.Ident{Name: "resultObj"}, &dst.Ident{Name: "decodingError"}, &dst.Ident{Name: "result.Error()"}},
 			},
 		}
 		instrNotifyLearnAfterRestWrite.Decs.End.Append("//sieve")

@@ -48,7 +48,7 @@ func TestMetadataWithoutKubernetesDependency(t *testing.T) {
 	if getResourceTypeFromObj(object) != "stringsecret" {
 		t.Fatal("unstructured kind was lost")
 	}
-	if got := generateResourceKeyFromRestCall(HTTP_POST, "stringsecrets", "default", "", object); got != "stringsecret/default/example" {
+	if got := generateResourceKeyFromRestCall(HTTP_POST, "stringsecret", "default", "", object); got != "stringsecret/default/example" {
 		t.Fatal(got)
 	}
 }

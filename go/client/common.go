@@ -512,8 +512,7 @@ func generateResourceKey(resourceType, namespace, name string) string {
 
 // pluralToSingular only drops the last character of the REST resource name, so
 // irregular plurals come out wrong (for example "ingresses" -> "ingresse").
-// The resulting resource keys are what learned oracles and test plans record,
-// so a smarter conversion would change existing keys and must update both.
+// It is the fallback for ResolveResourceType when API discovery is unavailable.
 func pluralToSingular(plural string) string {
 	if len(plural) == 0 {
 		return plural
@@ -522,15 +521,17 @@ func pluralToSingular(plural string) string {
 	}
 }
 
+// resourceType is the lowercase Kind from ResolveResourceType, not the plural
+// REST resource.
 func generateResourceKeyFromRestCall(verb, resourceType, namespace, name string, object interface{}) string {
 	if verb == HTTP_POST {
 		if o, ok := metadataForObject(object); ok {
-			return generateResourceKey(pluralToSingular(resourceType), namespace, o.GetName())
+			return generateResourceKey(resourceType, namespace, o.GetName())
 		} else {
-			return generateResourceKey(pluralToSingular(resourceType), namespace, name)
+			return generateResourceKey(resourceType, namespace, name)
 		}
 	} else {
-		return generateResourceKey(pluralToSingular(resourceType), namespace, name)
+		return generateResourceKey(resourceType, namespace, name)
 	}
 }
 
