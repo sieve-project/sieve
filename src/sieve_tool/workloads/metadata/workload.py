@@ -6,7 +6,7 @@ import json
 import math
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -14,8 +14,12 @@ from sieve_tool.plans import FaultPlan, write_plan
 from sieve_tool.process import ProcessTimeout, deadline, execution
 from sieve_tool.process import run as run_process
 from sieve_tool.workloads.child_repair import Wait
-from sieve_tool.workloads.kube import Resource, get, kubectl
-from sieve_tool.workloads.metadata.cases import case_for_workload, explore
+from sieve_tool.workloads.kube import Resource, get, kubectl, write_semantic_outcome
+from sieve_tool.workloads.metadata.cases import (
+    MetadataCase,
+    case_for_workload,
+    explore,
+)
 from sieve_tool.workloads.semantic import (
     HistoryEquivalenceMonitor,
     LatestStateMonitor,
@@ -27,11 +31,14 @@ from sieve_tool.workloads.sequence_workload import (
     ControllerConfigurationError,
     SemanticViolation,
     SequenceObservation,
+    ready_controller_uid,
+    workers_configured,
 )
 from sieve_tool.workloads.sequences import (
     HISTORY_KEY,
     KEEP_KEY,
     PHASE_LABEL,
+    MetadataHistory,
     MetadataStep,
     metadata_histories,
 )
@@ -142,7 +149,32 @@ def _patch(
     return response
 
 
-def run(arguments: Sequence[str], target: MetadataTarget) -> int:
+SUBJECT, REFERENCE = "sieve-metadata-subject", "sieve-metadata-fresh"
+_HELD_FIELDS = (
+    "resourceKey",
+    "reconciler",
+    "uid",
+    "generation",
+    "invocationID",
+    "instanceID",
+    "resourceVersion",
+)
+
+
+@dataclass(frozen=True)
+class _Selection:
+    """The history to drive and how, as chosen by the workload arguments."""
+
+    args: argparse.Namespace
+    case: MetadataCase | None
+    channel: str
+    schedule: str
+    catalog: list[MetadataHistory]
+    history: MetadataHistory
+    hold_after: int
+
+
+def _select(arguments: Sequence[str], target: MetadataTarget) -> _Selection:
     parser = argparse.ArgumentParser(description=__doc__)
     legacy = [
         f"metadata-{c}-{s}"
@@ -185,9 +217,6 @@ def run(arguments: Sequence[str], target: MetadataTarget) -> int:
     )
     if not 0 <= index < len(catalog) or catalog[index].channel != channel:
         parser.error("history index must select the workload's metadata channel")
-    selected = catalog[index] if case is None else case.history
-    hold_after = case.hold_after_step if case is not None else 2
-    release_after = hold_after + 1
     artifacts = [
         args.output,
         *(
@@ -204,67 +233,120 @@ def run(arguments: Sequence[str], target: MetadataTarget) -> int:
         artifacts.append(args.output.with_name("metadata-no-fault.yaml"))
     if any(p.exists() or p.is_symlink() for p in artifacts):
         parser.error("metadata output artifacts already exist; choose a fresh output")
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    plan = {
-        "schema_version": 1,
-        "operator": target.operator,
-        "generated": [asdict(h) for h in catalog],
-        "selected": asdict(selected),
-        "schedule": schedule,
-        "workers": 10,
-        "monitors": ["latest_state", "metadata_cleanup", "history_equivalence"],
-        "repair_timeout": args.repair_timeout,
-        "settle_seconds": args.settle_seconds,
-    }
-    if case is not None:
-        plan = {
-            **case.metadata_plan(),
-            "repair_timeout": args.repair_timeout,
-            "settle_seconds": args.settle_seconds,
+    return _Selection(
+        args=args,
+        case=case,
+        channel=channel,
+        schedule=schedule,
+        catalog=catalog,
+        history=catalog[index] if case is None else case.history,
+        hold_after=case.hold_after_step if case is not None else 2,
+    )
+
+
+def _write_plans(selection: _Selection, target: MetadataTarget) -> None:
+    args, case = selection.args, selection.case
+    plan = (
+        {
+            "schema_version": 1,
+            "operator": target.operator,
+            "generated": [asdict(h) for h in selection.catalog],
+            "selected": asdict(selection.history),
+            "schedule": selection.schedule,
+            "workers": 10,
+            "monitors": ["latest_state", "metadata_cleanup", "history_equivalence"],
         }
+        if case is None
+        else case.metadata_plan()
+    )
+    plan.update(repair_timeout=args.repair_timeout, settle_seconds=args.settle_seconds)
     args.output.with_name("metadata-plan.json").write_text(
         json.dumps(plan, indent=2) + "\n"
     )
+    if not args.plan_only:
+        return
+    write_plan(
+        case.plan("observe")
+        if case is not None
+        else FaultPlan(
+            workload=args.workload,
+            actions=[],
+            coverage_resources=[target.parent_kind + "/default/" + SUBJECT],
+        ),
+        args.output.with_name("metadata-no-fault.yaml"),
+    )
+
+
+def run(arguments: Sequence[str], target: MetadataTarget) -> int:
+    selection = _select(arguments, target)
+    args = selection.args
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    _write_plans(selection, target)
     if args.plan_only:
-        write_plan(
-            case.plan("observe")
-            if case is not None
-            else FaultPlan(
-                workload=args.workload,
-                actions=[],
-                coverage_resources=[
-                    target.parent_kind + "/default/sieve-metadata-subject"
-                ],
-            ),
-            args.output.with_name("metadata-no-fault.yaml"),
-        )
         return 0
-    subject_name, reference_name = "sieve-metadata-subject", "sieve-metadata-fresh"
-    evidence: Resource = {
-        "schema_version": 1,
-        "operator": target.operator,
-        "status": "running",
-        "accepted": [],
-        "samples": [],
-        "overlap_status": "not_reviewed" if schedule == "overlap" else "not_requested",
-    }
+    history = _MetadataRun(target, selection)
+    with execution(log_dir=args.output.with_name("metadata-commands")):
+        try:
+            history.drive()
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
+            history.fail(error)
+            return 1
+        finally:
+            history.save()
+            write_semantic_outcome(
+                args.output,
+                {"metadata_history_and_fresh_state_stable": history.stable_complete},
+            )
+    args.output.write_text("FINISH-SIEVE-TEST\n")
+    return 0
 
-    def save() -> None:
-        args.output.with_name("metadata-observations.json").write_text(
-            json.dumps(evidence, indent=2) + "\n"
+
+class _MetadataRun:
+    """Drive one metadata history, then compare it with a fresh parent."""
+
+    def __init__(self, target: MetadataTarget, selection: _Selection) -> None:
+        self.target = target
+        self.selection = selection
+        self.args = selection.args
+        self.channel = selection.channel
+        self.evidence: Resource = {
+            "schema_version": 1,
+            "operator": target.operator,
+            "status": "running",
+            "accepted": [],
+            "samples": [],
+            "overlap_status": "not_reviewed"
+            if selection.schedule == "overlap"
+            else "not_requested",
+        }
+        self.base = {c: {KEEP_KEY: "retained"} for c in ("labels", "annotations")}
+        self.expected = copy.deepcopy(self.base)
+        self.accepted: Resource = {}
+        self.reference: Resource | None = None
+        self.gate: Resource | None = None
+        self.stage = "setup_failed"
+        self.stable_complete = False
+
+    def save(self) -> None:
+        self.args.output.with_name("metadata-observations.json").write_text(
+            json.dumps(self.evidence, indent=2) + "\n"
         )
 
-    def wait_for(predicate: Callable[[], bool], description: str) -> None:
-        with deadline(args.repair_timeout):
-            until = time.monotonic() + args.repair_timeout
+    def wait_for(self, predicate: Callable[[], bool], description: str) -> None:
+        timeout = self.args.repair_timeout
+        with deadline(timeout):
+            until = time.monotonic() + timeout
             while time.monotonic() < until:
                 if predicate():
                     return
                 time.sleep(min(0.2, max(0, until - time.monotonic())))
         raise TimeoutError("Timed out: " + description)
 
-    def record(operation: str, response: Resource, role: str) -> None:
-        evidence["accepted"].append(
+    def satisfied(self, description: str) -> None:
+        self.wait_for(lambda: self.sample().status == "satisfied", description)
+
+    def record(self, operation: str, response: Resource, role: str) -> None:
+        self.evidence["accepted"].append(
             {
                 "role": role,
                 "operation": operation,
@@ -273,259 +355,219 @@ def run(arguments: Sequence[str], target: MetadataTarget) -> int:
                 "monotonic_ns": time.monotonic_ns(),
             }
         )
-        save()
+        self.save()
 
-    base = {c: {KEEP_KEY: "retained"} for c in ("labels", "annotations")}
-    expected = copy.deepcopy(base)
-    stable_complete = False
-    stage = "setup_failed"
-    with execution(log_dir=args.output.with_name("metadata-commands")):
-        try:
-            gate: Resource | None = None
-            if args.delivery_overlap:
-                gate = _overlap_gate("status", args.output.parent.resolve())
-                if (
-                    gate.get("mode") not in ("hold", "observe")
-                    or gate.get("state") not in ("armed", "observing")
-                    or gate.get("resourceKey")
-                    != target.parent_kind + "/default/" + subject_name
-                ):
-                    raise RuntimeError("Delivery overlap plan does not match workload")
-                evidence["delivery_overlap"] = {"initial": gate}
-                save()
-            for name in (subject_name, reference_name):
-                if (
-                    get(target.parent_kind, name) is not None
-                    or get("secret", name) is not None
-                ):
-                    raise RuntimeError(
-                        "metadata history requires fresh parent and child names"
-                    )
-            accepted = target.setup(wait_for, name=subject_name, metadata=base)
-            record("initial", accepted, "subject")
-            reference: Resource | None = None
+    def fail(self, error: Exception) -> None:
+        if (
+            isinstance(error, (TimeoutError, ProcessTimeout))
+            and self.stage == "convergence_failed"
+            and self.evidence["samples"]
+        ):
+            # One last sample after the deadline: a violation it finds is the
+            # better explanation than the timeout itself.
+            try:
+                self.sample(expired=True)
+            except SemanticViolation as violation:
+                error = violation
+            except Exception:  # noqa: BLE001  # the timeout stays the cause
+                pass
+        self.evidence.update(
+            status="configuration_failed"
+            if isinstance(error, ControllerConfigurationError)
+            else "semantic_violation"
+            if isinstance(error, SemanticViolation)
+            else self.stage,
+            error=str(error),
+        )
+        self.args.output.write_text(str(error) + "\n")
 
-            def sample(*, expired: bool = False) -> SemanticVerdict:
-                observations = {"subject": target.observe(subject_name)}
-                inputs = {"subject": accepted}
-                if reference is not None:
-                    observations["fresh"] = target.observe(reference_name)
-                    inputs["fresh"] = reference
-                verdicts: list[SemanticVerdict] = []
-                row: Resource = {
-                    "wall_ns": time.time_ns(),
-                    "monotonic_ns": time.monotonic_ns(),
-                    "accepted_count": len(evidence["accepted"]),
-                }
-                for role, observation in observations.items():
-                    latest = LatestStateMonitor(
-                        accepted=inputs[role], expected_value=target.effective_value
-                    ).observe(**asdict(observation))
-                    cleanup = MetadataCleanupMonitor(
-                        expected=expected,
-                        removed={channel: (HISTORY_KEY,)}
-                        if HISTORY_KEY not in expected[channel]
-                        else {},
-                    ).observe(child=observation.child, expired=expired)
-                    verdicts.extend((latest, cleanup))
-                    row[role] = {
-                        **asdict(observation),
-                        "latest_state": asdict(latest),
-                        "metadata_cleanup": asdict(cleanup),
-                    }
-                pods = json.loads(
-                    kubectl(
-                        "get", "pods", "-l", "sievetag=" + target.operator, "-o", "json"
-                    )
-                )["items"]
-                flag = target.worker_argument.split("=", 1)[0]
-                configured = bool(pods) and all(
-                    len(p["spec"]["containers"]) == 1
-                    and [
-                        a
-                        for a in p["spec"]["containers"][0].get("args", [])
-                        if a == flag or a.startswith(flag + "=")
-                    ]
-                    == [target.worker_argument]
-                    for p in pods
-                )
-                live = [p for p in pods if not p["metadata"].get("deletionTimestamp")]
-                epoch = (
-                    live[0]["metadata"].get("uid")
-                    if len(live) == 1
-                    and any(
-                        c.get("type") == "Ready" and c.get("status") == "True"
-                        for c in live[0].get("status", {}).get("conditions", [])
-                    )
-                    else None
-                )
-                if epoch is None:
-                    verdicts.append(
-                        SemanticVerdict("pending", ("controller_recovery",))
-                    )
-                if reference is not None and all(
-                    v.status == "satisfied" for v in verdicts
-                ):
-                    fresh, subject = observations["fresh"], observations["subject"]
-                    assert fresh.child is not None and fresh.effective_value is not None
-                    equivalence = HistoryEquivalenceMonitor(
-                        reference_parent=reference,
-                        reference_child=fresh.child,
-                        reference_value=fresh.effective_value,
-                        metadata_keys={c: (KEEP_KEY, HISTORY_KEY) for c in base},
-                    ).observe(
-                        parent=accepted,
-                        child=subject.child,
-                        effective_value=subject.effective_value,
-                    )
-                    verdicts.append(equivalence)
-                    row["history_equivalence"] = asdict(equivalence)
-                violation = [v for v in verdicts if v.status == "violation"]
-                pending = [v for v in verdicts if v.status == "pending"]
-                verdict = SemanticVerdict(
-                    "violation" if violation else "pending" if pending else "satisfied",
-                    tuple(
-                        reason for v in (violation or pending) for reason in v.reasons
-                    ),
-                )
-                row.update(
-                    verdict=asdict(verdict),
-                    controller_pods=pods,
-                    controller_configured=configured,
-                    controller_uid=epoch,
-                )
-                evidence["samples"].append(row)
-                save()
-                if not configured:
-                    raise ControllerConfigurationError(
-                        "controller must run exactly ten reconciliation workers"
-                    )
-                if violation:
-                    raise SemanticViolation(", ".join(verdict.reasons))
-                return verdict
-
-            wait_for(lambda: sample().status == "satisfied", "initial metadata state")
-            for index, step in enumerate(selected.steps, 1):
-                stage = "input_failed"
-                accepted = _patch(target, accepted, channel, step, index)
-                record(step.operation, accepted, "subject")
-                if gate is not None and gate["mode"] == "hold":
-                    if index == hold_after:
-                        stage = "overlap_failed"
-                        held = _overlap_gate("held", args.output.parent.resolve())
-                        metadata = accepted["metadata"]
-                        if (
-                            held.get("state") != "held"
-                            or held.get("resourceKey") != gate["resourceKey"]
-                            or held.get("reconciler") != gate.get("reconciler")
-                            or held.get("uid") != metadata["uid"]
-                            or type(held.get("generation")) is not int
-                            or held["generation"] != metadata["generation"]
-                            or not held.get("invocationID")
-                            or not held.get("instanceID")
-                            or not held.get("resourceVersion")
-                        ):
-                            raise RuntimeError(
-                                "Held invocation does not match accepted held input"
-                            )
-                        evidence["delivery_overlap"]["held"] = held
-                        save()
-                    elif index == release_after:
-                        stage = "overlap_failed"
-                        completed = _overlap_gate(
-                            "completed", args.output.parent.resolve()
-                        )
-                        held = evidence["delivery_overlap"]["held"]
-                        if (
-                            completed.get("state") != "completed"
-                            or any(
-                                completed.get(k) != held[k]
-                                for k in (
-                                    "resourceKey",
-                                    "reconciler",
-                                    "uid",
-                                    "generation",
-                                    "invocationID",
-                                    "instanceID",
-                                    "resourceVersion",
-                                )
-                            )
-                            or type(completed.get("releasedGeneration")) is not int
-                            or completed["releasedGeneration"]
-                            != accepted["metadata"]["generation"]
-                            or completed.get("releasedResourceVersion")
-                            != accepted["metadata"]["resourceVersion"]
-                        ):
-                            raise RuntimeError(
-                                "Completed overlap does not match accepted release input"
-                            )
-                        evidence["delivery_overlap"]["completed"] = completed
-                        save()
-                if step.value is None:
-                    del expected[channel][HISTORY_KEY]
-                else:
-                    expected[channel][HISTORY_KEY] = step.value
-                stage = "convergence_failed"
-                # Establish that the entry was really managed before removal.
-                if schedule == "settled" or index == 1 and hold_after != 1:
-                    wait_for(
-                        lambda: sample().status == "satisfied",
-                        "metadata " + step.operation,
-                    )
-            wait_for(lambda: sample().status == "satisfied", "final metadata cleanup")
-            stage = "reference_failed"
-            reference = target.setup(wait_for, name=reference_name, metadata=expected)
-            record("fresh", reference, "fresh")
-            stage = "convergence_failed"
-            window = StabilityWindow(seconds=args.settle_seconds)
-
-            def converged() -> bool:
-                verdict = sample()
-                row = evidence["samples"][-1]
-                return window.observe(
-                    verdict, now_ns=row["monotonic_ns"], epoch=row["controller_uid"]
-                )
-
-            wait_for(converged, "stable history equivalence")
-            stable_complete = True
-            evidence["status"] = "passed"
-        except Exception as error:
+    def drive(self) -> None:
+        target, selection = self.target, self.selection
+        if self.args.delivery_overlap:
+            self.arm_gate()
+        for name in (SUBJECT, REFERENCE):
             if (
-                isinstance(error, (TimeoutError, ProcessTimeout))
-                and stage == "convergence_failed"
-                and evidence["samples"]
+                get(target.parent_kind, name) is not None
+                or get("secret", name) is not None
             ):
-                try:
-                    sample(expired=True)
-                except Exception as final_error:
-                    if isinstance(final_error, SemanticViolation):
-                        error = final_error
-            evidence.update(
-                status="configuration_failed"
-                if isinstance(error, ControllerConfigurationError)
-                else "semantic_violation"
-                if isinstance(error, SemanticViolation)
-                else stage,
-                error=str(error),
-            )
-            args.output.write_text(str(error) + "\n")
-            return 1
-        finally:
-            save()
-            args.output.with_name("semantic-outcome.json").write_text(
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "checks": [
-                            {
-                                "name": "metadata_history_and_fresh_state_stable",
-                                "passed": stable_complete,
-                            }
-                        ],
-                    },
-                    indent=2,
+                raise RuntimeError(
+                    "metadata history requires fresh parent and child names"
                 )
-                + "\n"
+        self.accepted = target.setup(self.wait_for, name=SUBJECT, metadata=self.base)
+        self.record("initial", self.accepted, "subject")
+        self.satisfied("initial metadata state")
+        for index, step in enumerate(selection.history.steps, 1):
+            self.stage = "input_failed"
+            self.accepted = _patch(target, self.accepted, self.channel, step, index)
+            self.record(step.operation, self.accepted, "subject")
+            if self.gate is not None and self.gate["mode"] == "hold":
+                if index == selection.hold_after:
+                    self.held()
+                elif index == selection.hold_after + 1:
+                    self.released()
+            if step.value is None:
+                del self.expected[self.channel][HISTORY_KEY]
+            else:
+                self.expected[self.channel][HISTORY_KEY] = step.value
+            self.stage = "convergence_failed"
+            # Establish that the entry was really managed before removal.
+            if (
+                selection.schedule == "settled"
+                or index == 1
+                and selection.hold_after != 1
+            ):
+                self.satisfied("metadata " + step.operation)
+        self.satisfied("final metadata cleanup")
+        self.stage = "reference_failed"
+        self.reference = target.setup(
+            self.wait_for, name=REFERENCE, metadata=self.expected
+        )
+        self.record("fresh", self.reference, "fresh")
+        self.stage = "convergence_failed"
+        window = StabilityWindow(seconds=self.args.settle_seconds)
+
+        def converged() -> bool:
+            verdict = self.sample()
+            row = self.evidence["samples"][-1]
+            return window.observe(
+                verdict, now_ns=row["monotonic_ns"], epoch=row["controller_uid"]
             )
-    args.output.write_text("FINISH-SIEVE-TEST\n")
-    return 0
+
+        self.wait_for(converged, "stable history equivalence")
+        self.stable_complete = True
+        self.evidence["status"] = "passed"
+
+    def arm_gate(self) -> None:
+        gate = _overlap_gate("status", self.args.output.parent.resolve())
+        if (
+            gate.get("mode") not in ("hold", "observe")
+            or gate.get("state") not in ("armed", "observing")
+            or gate.get("resourceKey")
+            != self.target.parent_kind + "/default/" + SUBJECT
+        ):
+            raise RuntimeError("Delivery overlap plan does not match workload")
+        self.gate = gate
+        self.evidence["delivery_overlap"] = {"initial": gate}
+        self.save()
+
+    def held(self) -> None:
+        """Check that the coordinator holds the invocation for the held input."""
+        assert self.gate is not None
+        self.stage = "overlap_failed"
+        held = _overlap_gate("held", self.args.output.parent.resolve())
+        metadata = self.accepted["metadata"]
+        if (
+            held.get("state") != "held"
+            or held.get("resourceKey") != self.gate["resourceKey"]
+            or held.get("reconciler") != self.gate.get("reconciler")
+            or held.get("uid") != metadata["uid"]
+            or type(held.get("generation")) is not int
+            or held["generation"] != metadata["generation"]
+            or not held.get("invocationID")
+            or not held.get("instanceID")
+            or not held.get("resourceVersion")
+        ):
+            raise RuntimeError("Held invocation does not match accepted held input")
+        self.evidence["delivery_overlap"]["held"] = held
+        self.save()
+
+    def released(self) -> None:
+        """Check that the held invocation completed after the next input."""
+        self.stage = "overlap_failed"
+        completed = _overlap_gate("completed", self.args.output.parent.resolve())
+        held = self.evidence["delivery_overlap"]["held"]
+        metadata = self.accepted["metadata"]
+        if (
+            completed.get("state") != "completed"
+            or any(completed.get(k) != held[k] for k in _HELD_FIELDS)
+            or type(completed.get("releasedGeneration")) is not int
+            or completed["releasedGeneration"] != metadata["generation"]
+            or completed.get("releasedResourceVersion") != metadata["resourceVersion"]
+        ):
+            raise RuntimeError(
+                "Completed overlap does not match accepted release input"
+            )
+        self.evidence["delivery_overlap"]["completed"] = completed
+        self.save()
+
+    def sample(self, *, expired: bool = False) -> SemanticVerdict:
+        target, channel = self.target, self.channel
+        observations = {"subject": target.observe(SUBJECT)}
+        inputs = {"subject": self.accepted}
+        if self.reference is not None:
+            observations["fresh"] = target.observe(REFERENCE)
+            inputs["fresh"] = self.reference
+        verdicts: list[SemanticVerdict] = []
+        row: Resource = {
+            "wall_ns": time.time_ns(),
+            "monotonic_ns": time.monotonic_ns(),
+            "accepted_count": len(self.evidence["accepted"]),
+        }
+        for role, observation in observations.items():
+            latest = LatestStateMonitor(
+                accepted=inputs[role], expected_value=target.effective_value
+            ).observe(**asdict(observation))
+            cleanup = MetadataCleanupMonitor(
+                expected=self.expected,
+                removed={channel: (HISTORY_KEY,)}
+                if HISTORY_KEY not in self.expected[channel]
+                else {},
+            ).observe(child=observation.child, expired=expired)
+            verdicts.extend((latest, cleanup))
+            row[role] = {
+                **asdict(observation),
+                "latest_state": asdict(latest),
+                "metadata_cleanup": asdict(cleanup),
+            }
+        pods = json.loads(
+            kubectl("get", "pods", "-l", "sievetag=" + target.operator, "-o", "json")
+        )["items"]
+        configured = bool(pods) and workers_configured(pods, target.worker_argument)
+        epoch = ready_controller_uid(pods)
+        if epoch is None:
+            verdicts.append(SemanticVerdict("pending", ("controller_recovery",)))
+        if self.reference is not None and all(
+            v.status == "satisfied" for v in verdicts
+        ):
+            equivalence = self.equivalence(observations)
+            verdicts.append(equivalence)
+            row["history_equivalence"] = asdict(equivalence)
+        violation = [v for v in verdicts if v.status == "violation"]
+        pending = [v for v in verdicts if v.status == "pending"]
+        verdict = SemanticVerdict(
+            "violation" if violation else "pending" if pending else "satisfied",
+            tuple(reason for v in (violation or pending) for reason in v.reasons),
+        )
+        row.update(
+            verdict=asdict(verdict),
+            controller_pods=pods,
+            controller_configured=configured,
+            controller_uid=epoch,
+        )
+        self.evidence["samples"].append(row)
+        self.save()
+        if not configured:
+            raise ControllerConfigurationError(
+                "controller must run exactly ten reconciliation workers"
+            )
+        if violation:
+            raise SemanticViolation(", ".join(verdict.reasons))
+        return verdict
+
+    def equivalence(
+        self, observations: dict[str, SequenceObservation]
+    ) -> SemanticVerdict:
+        """Compare the subject with the fresh parent created at its end state."""
+        assert self.reference is not None
+        fresh, subject = observations["fresh"], observations["subject"]
+        assert fresh.child is not None and fresh.effective_value is not None
+        return HistoryEquivalenceMonitor(
+            reference_parent=self.reference,
+            reference_child=fresh.child,
+            reference_value=fresh.effective_value,
+            metadata_keys={c: (KEEP_KEY, HISTORY_KEY) for c in self.base},
+        ).observe(
+            parent=self.accepted,
+            child=subject.child,
+            effective_value=subject.effective_value,
+        )

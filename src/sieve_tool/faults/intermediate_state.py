@@ -1,3 +1,4 @@
+import logging
 import os
 from collections import Counter
 from collections.abc import Sequence
@@ -31,11 +32,13 @@ from sieve_tool.plans import (
     write_plan,
 )
 
+log = logging.getLogger(__name__)
+
 
 def intermediate_state_detectable_pass(
     test_context: TestContext, event_vertices: Sequence[EventVertex[ControllerWrite]]
 ) -> list[EventVertex[ControllerWrite]]:
-    print("Running intermediate state detectable pass...")
+    log.info("Running intermediate state detectable pass...")
     candidate_vertices = []
     for vertex in event_vertices:
         assert vertex.is_controller_write()
@@ -54,14 +57,14 @@ def intermediate_state_detectable_pass(
             controller_write.signature_counter,
         ):
             candidate_vertices.append(vertex)
-    print("{} -> {} writes".format(len(event_vertices), len(candidate_vertices)))
+    log.info(f"{len(event_vertices)} -> {len(candidate_vertices)} writes")
     return candidate_vertices
 
 
 def effective_write_filtering_pass(
     event_vertices: Sequence[EventVertex[ControllerWrite]],
 ) -> list[EventVertex[ControllerWrite]]:
-    print("Running optional pass:  effective-write-filtering...")
+    log.info("Running optional pass:  effective-write-filtering...")
     candidate_vertices = []
     for vertex in event_vertices:
         assert vertex.is_controller_write()
@@ -80,40 +83,42 @@ def effective_write_filtering_pass(
             )
             cur_etype = vertex.content.etype
             empty_write = False
-            if unmasked_prev_object == unmasked_cur_object and (
-                cur_etype == ControllerWriteTypes.UPDATE
-                or cur_etype == ControllerWriteTypes.PATCH
-                or cur_etype == ControllerWriteTypes.STATUS_UPDATE
-                or cur_etype == ControllerWriteTypes.STATUS_PATCH
-            ):
-                empty_write = True
-            elif (
-                unmasked_prev_object is not None
-                and "status" not in unmasked_prev_object
-                and unmasked_cur_object is not None
-                and "status" not in unmasked_cur_object
+            if (
+                unmasked_prev_object == unmasked_cur_object
                 and (
-                    cur_etype == ControllerWriteTypes.STATUS_UPDATE
+                    cur_etype == ControllerWriteTypes.UPDATE
+                    or cur_etype == ControllerWriteTypes.PATCH
+                    or cur_etype == ControllerWriteTypes.STATUS_UPDATE
                     or cur_etype == ControllerWriteTypes.STATUS_PATCH
+                )
+                or (
+                    unmasked_prev_object is not None
+                    and "status" not in unmasked_prev_object
+                    and unmasked_cur_object is not None
+                    and "status" not in unmasked_cur_object
+                    and (
+                        cur_etype == ControllerWriteTypes.STATUS_UPDATE
+                        or cur_etype == ControllerWriteTypes.STATUS_PATCH
+                    )
                 )
             ):
                 empty_write = True
             if not empty_write:
                 candidate_vertices.append(vertex)
-    print("{} -> {} writes".format(len(event_vertices), len(candidate_vertices)))
+    log.info(f"{len(event_vertices)} -> {len(candidate_vertices)} writes")
     return candidate_vertices
 
 
 def no_error_write_filtering_pass(
     event_vertices: Sequence[EventVertex[ControllerWrite]],
 ) -> list[EventVertex[ControllerWrite]]:
-    print("Running optional pass:  no-error-write-filtering...")
+    log.info("Running optional pass:  no-error-write-filtering...")
     candidate_vertices = []
     for vertex in event_vertices:
         assert vertex.is_controller_write()
         if vertex.content.error in ALLOWED_ERROR_TYPE:
             candidate_vertices.append(vertex)
-    print("{} -> {} writes".format(len(event_vertices), len(candidate_vertices)))
+    log.info(f"{len(event_vertices)} -> {len(candidate_vertices)} writes")
     return candidate_vertices
 
 
@@ -249,9 +254,7 @@ def intermediate_state_analysis(
             )
         )
         i += 1
-        file_name = os.path.join(
-            path, "intermediate-state-test-plan-{}.yaml".format(str(i))
-        )
+        file_name = os.path.join(path, f"intermediate-state-test-plan-{str(i)}.yaml")
         if test_context.common_config.persist_test_plans_enabled:
             write_plan(intermediate_state_test_plan, file_name)
 
@@ -263,13 +266,11 @@ def intermediate_state_analysis(
             )
         )
         i += 1
-        file_name = os.path.join(
-            path, "intermediate-state-test-plan-{}.yaml".format(str(i))
-        )
+        file_name = os.path.join(path, f"intermediate-state-test-plan-{str(i)}.yaml")
         if test_context.common_config.persist_test_plans_enabled:
             write_plan(intermediate_state_test_plan, file_name)
     cprint(
-        "Generated {} intermediate-state test plan(s) in {}".format(i, path),
+        f"Generated {i} intermediate-state test plan(s) in {path}",
         Color.OKGREEN,
     )
     return (

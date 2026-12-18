@@ -13,7 +13,7 @@ from sieve_tool.events import (
     ReconcileEnd,
     ReconcilerEvent,
 )
-from sieve_tool.trace import Marker, Trace
+from sieve_tool.trace import Marker, Trace, TraceRecord
 
 
 @dataclass
@@ -30,219 +30,245 @@ class _InstanceIntervals:
     active: set[str] = field(default_factory=set)
 
 
+Key = tuple[str, str | None]
+
+
 def assemble_trace(
     trace: Trace, *, compress_trivial: bool, loosen_boundary: bool
 ) -> AnalyzedTrace:
-    heard: dict[int, ControllerHear] = {}
-    finished_hears: set[int] = set()
-    write_starts: dict[int, int] = {}
-    finished_writes: set[int] = set()
-    api_starts: dict[int, int] = {}
-    finished_apis: set[int] = set()
-    reads: set[str] = set()
-    read_types: set[str] = set()
-    previous: dict[tuple[str, str | None], ReconcileBegin | None] = {}
-    current: dict[tuple[str, str | None], ReconcileBegin] = {}
-    trivial: dict[tuple[str, str | None], bool] = {}
-    ongoing: set[tuple[str, str | None]] = set()
-    invocation_reads: dict[tuple[str, str | None], set[str]] = {}
-    invocation_types: dict[tuple[str, str | None], set[str]] = {}
-    finished_invocations: set[tuple[str, str | None]] = set()
-    instance_intervals: dict[tuple[str, str | None], _InstanceIntervals] = {}
-    by_position: dict[int, ReconcilerEvent] = {}
+    assembler = _Assembler(
+        trace.line_count,
+        compress_trivial=compress_trivial,
+        loosen_boundary=loosen_boundary,
+    )
     for record in trace.records:
+        assembler.feed(record)
+    return assembler.result()
+
+
+class _Assembler:
+    """Pair start and end markers and assign each reconcile its interval."""
+
+    def __init__(
+        self, line_count: int, *, compress_trivial: bool, loosen_boundary: bool
+    ) -> None:
+        self.line_count = line_count
+        self.compress_trivial = compress_trivial
+        self.loosen_boundary = loosen_boundary
+        self.heard: dict[int, ControllerHear] = {}
+        self.finished_hears: set[int] = set()
+        self.write_starts: dict[int, int] = {}
+        self.finished_writes: set[int] = set()
+        self.api_starts: dict[int, int] = {}
+        self.finished_apis: set[int] = set()
+        self.reads: set[str] = set()
+        self.read_types: set[str] = set()
+        self.previous: dict[Key, ReconcileBegin | None] = {}
+        self.current: dict[Key, ReconcileBegin] = {}
+        self.trivial: dict[Key, bool] = {}
+        self.ongoing: set[Key] = set()
+        self.invocation_reads: dict[Key, set[str]] = {}
+        self.invocation_types: dict[Key, set[str]] = {}
+        self.finished_invocations: set[Key] = set()
+        self.instance_intervals: dict[Key, _InstanceIntervals] = {}
+        self.by_position: dict[int, ReconcilerEvent] = {}
+
+    def result(self) -> AnalyzedTrace:
+        return AnalyzedTrace(
+            list(self.heard.values()),
+            [event for _, event in sorted(self.by_position.items())],
+        )
+
+    def feed(self, record: TraceRecord) -> None:
         position = record.position
         event = deepcopy(record.event)
         if (
             isinstance(event, (ControllerRead, ControllerWrite, ControllerNonK8sWrite))
             and event.invocation_id is not None
-            and (event.reconcile_fun, event.invocation_id) not in current
+            and (event.reconcile_fun, event.invocation_id) not in self.current
         ):
             raise record.error("observation has no active invocation")
         match record.marker:
             case Marker.BEFORE_HEAR:
                 assert isinstance(event, ControllerHear)
-                if event.id in heard:
+                if event.id in self.heard:
                     raise record.error(f"duplicate receipt start {event.id}")
                 event.start_timestamp = position
-                event.end_timestamp = trace.line_count
-                heard[event.id] = event
+                event.end_timestamp = self.line_count
+                self.heard[event.id] = event
             case Marker.AFTER_HEAR:
                 assert isinstance(event, OperationID)
-                if event.id not in heard or event.id in finished_hears:
+                if event.id not in self.heard or event.id in self.finished_hears:
                     raise record.error(f"unmatched or duplicate receipt end {event.id}")
-                finished_hears.add(event.id)
-                heard[event.id].end_timestamp = position
+                self.finished_hears.add(event.id)
+                self.heard[event.id].end_timestamp = position
             case Marker.BEFORE_WRITE:
                 assert isinstance(event, OperationID)
-                if event.id in write_starts:
+                if event.id in self.write_starts:
                     raise record.error(f"duplicate write start {event.id}")
-                write_starts[event.id] = position
+                self.write_starts[event.id] = position
             case Marker.AFTER_WRITE:
                 assert isinstance(event, ControllerWrite)
-                if event.id not in write_starts or event.id in finished_writes:
-                    raise record.error(f"unmatched or duplicate write end {event.id}")
-                finished_writes.add(event.id)
-                if event.invocation_id is not None:
-                    begin = current[(event.reconcile_fun, event.invocation_id)]
-                    instance_intervals[
-                        (event.reconcile_fun, begin.instance_id)
-                    ].trivial = False
-                for key in trivial:
-                    trivial[key] = False
-                if (
-                    event.reconcile_fun,
-                    event.invocation_id,
-                ) not in current and not loosen_boundary:
-                    continue
-                event.read_keys = (
-                    invocation_reads[(event.reconcile_fun, event.invocation_id)]
-                    if event.invocation_id is not None
-                    else reads
-                ).copy()
-                event.read_types = (
-                    invocation_types[(event.reconcile_fun, event.invocation_id)]
-                    if event.invocation_id is not None
-                    else read_types
-                ).copy()
-                event.start_timestamp = write_starts[event.id]
-                event.end_timestamp = position
-                if (event.reconcile_fun, event.invocation_id) in current:
-                    prev = previous[(event.reconcile_fun, event.invocation_id)]
-                    event.set_range(
-                        prev.end_timestamp if prev is not None else -1, position
-                    )
-                    event.reconcile_id = current[
-                        (event.reconcile_fun, event.invocation_id)
-                    ].reconcile_id
-                by_position[event.start_timestamp] = event
+                self._write(record, event)
             case Marker.BEFORE_API:
                 assert isinstance(event, OperationID)
-                if event.id in api_starts:
+                if event.id in self.api_starts:
                     raise record.error(f"duplicate annotated call start {event.id}")
-                api_starts[event.id] = position
+                self.api_starts[event.id] = position
             case Marker.AFTER_API:
                 assert isinstance(event, ControllerNonK8sWrite)
-                if event.id not in api_starts or event.id in finished_apis:
-                    raise record.error(
-                        f"unmatched or duplicate annotated call end {event.id}"
-                    )
-                finished_apis.add(event.id)
-                for key in trivial:
-                    trivial[key] = False
-                if (
-                    event.reconcile_fun,
-                    event.invocation_id,
-                ) not in current and not loosen_boundary:
-                    continue
-                event.start_timestamp = api_starts[event.id]
-                event.end_timestamp = position
-                if (event.reconcile_fun, event.invocation_id) in current:
-                    key = (event.reconcile_fun, event.invocation_id)
-                    begin = current[key]
-                    if (
-                        event.invocation_id is not None
-                        and event.start_timestamp < begin.end_timestamp
-                    ):
-                        raise record.error(
-                            "annotated call starts before its invocation"
-                        )
-                    prev = previous[key]
-                    event.range_start_timestamp = prev.end_timestamp if prev else -1
-                    event.range_end_timestamp = position
-                    event.reconcile_id = begin.reconcile_id
-                    if event.invocation_id is not None:
-                        instance_intervals[
-                            (event.reconcile_fun, begin.instance_id)
-                        ].trivial = False
-                by_position[event.start_timestamp] = event
+                self._api_call(record, event)
             case Marker.CACHE_READ | Marker.REST_READ:
                 assert isinstance(event, ControllerRead)
-                if (event.reconcile_fun, event.invocation_id) not in current:
-                    continue
-                event.end_timestamp = position
-                event.reconcile_id = current[
-                    (event.reconcile_fun, event.invocation_id)
-                ].reconcile_id
-                by_position[position] = event
-                if record.marker == Marker.CACHE_READ:
-                    if event.etype == "Get":
-                        (
-                            invocation_reads[(event.reconcile_fun, event.invocation_id)]
-                            if event.invocation_id is not None
-                            else reads
-                        ).update(event.key_set)
-                    else:
-                        (
-                            invocation_types[(event.reconcile_fun, event.invocation_id)]
-                            if event.invocation_id is not None
-                            else read_types
-                        ).add(event.rtype)
+                self._read(record, event)
             case Marker.BEFORE_RECONCILE:
                 assert isinstance(event, ReconcileBegin)
-                fun = (event.reconcile_fun, event.invocation_id)
-                if event.invocation_id is not None and fun in finished_invocations:
-                    raise record.error("duplicate invocation identity")
-                if fun in ongoing:
-                    raise record.error(
-                        f"overlapping workers for {fun} are not supported"
-                    )
-                ongoing.add(fun)
-                if event.invocation_id is not None:
-                    invocation_reads[fun] = set()
-                    invocation_types[fun] = set()
-                event.end_timestamp = position
-                by_position[position] = event
-                if event.invocation_id is not None:
-                    intervals = instance_intervals.setdefault(
-                        (event.reconcile_fun, event.instance_id), _InstanceIntervals()
-                    )
-                    if not intervals.active:
-                        if intervals.checkpoint is None:
-                            intervals.checkpoint = event
-                        elif not compress_trivial or not intervals.trivial:
-                            intervals.previous = intervals.checkpoint
-                            intervals.checkpoint = event
-                        intervals.trivial = True
-                    intervals.active.add(event.invocation_id)
-                    previous[fun] = intervals.previous
-                    current[fun] = event
-                elif fun not in current:
-                    previous[fun] = None
-                    current[fun] = event
-                elif not compress_trivial or not trivial[fun]:
-                    previous[fun] = current[fun]
-                    current[fun] = event
-                trivial[fun] = True
+                self._begin(record, event)
             case Marker.AFTER_RECONCILE:
                 assert isinstance(event, ReconcileEnd)
-                key = (event.reconcile_fun, event.invocation_id)
-                if key not in ongoing:
-                    raise record.error(
-                        f"reconcile end without an active {event.reconcile_fun}"
-                    )
-                ongoing.remove(key)
-                if event.invocation_id is not None:
-                    if current[key].instance_id != event.instance_id:
-                        raise record.error(
-                            "invocation ended under a different controller instance"
-                        )
-                    finished_invocations.add(key)
-                    instance_intervals[
-                        (event.reconcile_fun, event.instance_id)
-                    ].active.remove(event.invocation_id)
-                    del (
-                        current[key],
-                        previous[key],
-                        trivial[key],
-                        invocation_reads[key],
-                        invocation_types[key],
-                    )
-                event.end_timestamp = position
-                by_position[position] = event
-                if not ongoing:
-                    reads = set()
-                    read_types = set()
-    return AnalyzedTrace(
-        list(heard.values()), [event for _, event in sorted(by_position.items())]
-    )
+                self._end(record, event)
+
+    def _write(self, record: TraceRecord, event: ControllerWrite) -> None:
+        position = record.position
+        if event.id not in self.write_starts or event.id in self.finished_writes:
+            raise record.error(f"unmatched or duplicate write end {event.id}")
+        self.finished_writes.add(event.id)
+        key = (event.reconcile_fun, event.invocation_id)
+        if event.invocation_id is not None:
+            begin = self.current[key]
+            self.instance_intervals[
+                (event.reconcile_fun, begin.instance_id)
+            ].trivial = False
+        for trivial_key in self.trivial:
+            self.trivial[trivial_key] = False
+        if key not in self.current and not self.loosen_boundary:
+            return
+        event.read_keys = (
+            self.invocation_reads[key]
+            if event.invocation_id is not None
+            else self.reads
+        ).copy()
+        event.read_types = (
+            self.invocation_types[key]
+            if event.invocation_id is not None
+            else self.read_types
+        ).copy()
+        event.start_timestamp = self.write_starts[event.id]
+        event.end_timestamp = position
+        if key in self.current:
+            prev = self.previous[key]
+            event.set_range(prev.end_timestamp if prev is not None else -1, position)
+            event.reconcile_id = self.current[key].reconcile_id
+        self.by_position[event.start_timestamp] = event
+
+    def _api_call(self, record: TraceRecord, event: ControllerNonK8sWrite) -> None:
+        position = record.position
+        if event.id not in self.api_starts or event.id in self.finished_apis:
+            raise record.error(f"unmatched or duplicate annotated call end {event.id}")
+        self.finished_apis.add(event.id)
+        for trivial_key in self.trivial:
+            self.trivial[trivial_key] = False
+        key = (event.reconcile_fun, event.invocation_id)
+        if key not in self.current and not self.loosen_boundary:
+            return
+        event.start_timestamp = self.api_starts[event.id]
+        event.end_timestamp = position
+        if key in self.current:
+            begin = self.current[key]
+            if (
+                event.invocation_id is not None
+                and event.start_timestamp < begin.end_timestamp
+            ):
+                raise record.error("annotated call starts before its invocation")
+            prev = self.previous[key]
+            event.range_start_timestamp = prev.end_timestamp if prev else -1
+            event.range_end_timestamp = position
+            event.reconcile_id = begin.reconcile_id
+            if event.invocation_id is not None:
+                self.instance_intervals[
+                    (event.reconcile_fun, begin.instance_id)
+                ].trivial = False
+        self.by_position[event.start_timestamp] = event
+
+    def _read(self, record: TraceRecord, event: ControllerRead) -> None:
+        key = (event.reconcile_fun, event.invocation_id)
+        if key not in self.current:
+            return
+        event.end_timestamp = record.position
+        event.reconcile_id = self.current[key].reconcile_id
+        self.by_position[record.position] = event
+        if record.marker != Marker.CACHE_READ:
+            return
+        if event.etype == "Get":
+            (
+                self.invocation_reads[key]
+                if event.invocation_id is not None
+                else self.reads
+            ).update(event.key_set)
+        else:
+            (
+                self.invocation_types[key]
+                if event.invocation_id is not None
+                else self.read_types
+            ).add(event.rtype)
+
+    def _begin(self, record: TraceRecord, event: ReconcileBegin) -> None:
+        fun = (event.reconcile_fun, event.invocation_id)
+        if event.invocation_id is not None and fun in self.finished_invocations:
+            raise record.error("duplicate invocation identity")
+        if fun in self.ongoing:
+            raise record.error(f"overlapping workers for {fun} are not supported")
+        self.ongoing.add(fun)
+        if event.invocation_id is not None:
+            self.invocation_reads[fun] = set()
+            self.invocation_types[fun] = set()
+        event.end_timestamp = record.position
+        self.by_position[record.position] = event
+        if event.invocation_id is not None:
+            intervals = self.instance_intervals.setdefault(
+                (event.reconcile_fun, event.instance_id), _InstanceIntervals()
+            )
+            if not intervals.active:
+                if intervals.checkpoint is None:
+                    intervals.checkpoint = event
+                elif not self.compress_trivial or not intervals.trivial:
+                    intervals.previous = intervals.checkpoint
+                    intervals.checkpoint = event
+                intervals.trivial = True
+            intervals.active.add(event.invocation_id)
+            self.previous[fun] = intervals.previous
+            self.current[fun] = event
+        elif fun not in self.current:
+            self.previous[fun] = None
+            self.current[fun] = event
+        elif not self.compress_trivial or not self.trivial[fun]:
+            self.previous[fun] = self.current[fun]
+            self.current[fun] = event
+        self.trivial[fun] = True
+
+    def _end(self, record: TraceRecord, event: ReconcileEnd) -> None:
+        key = (event.reconcile_fun, event.invocation_id)
+        if key not in self.ongoing:
+            raise record.error(f"reconcile end without an active {event.reconcile_fun}")
+        self.ongoing.remove(key)
+        if event.invocation_id is not None:
+            if self.current[key].instance_id != event.instance_id:
+                raise record.error(
+                    "invocation ended under a different controller instance"
+                )
+            self.finished_invocations.add(key)
+            self.instance_intervals[
+                (event.reconcile_fun, event.instance_id)
+            ].active.remove(event.invocation_id)
+            del (
+                self.current[key],
+                self.previous[key],
+                self.trivial[key],
+                self.invocation_reads[key],
+                self.invocation_types[key],
+            )
+        event.end_timestamp = record.position
+        self.by_position[record.position] = event
+        if not self.ongoing:
+            self.reads = set()
+            self.read_types = set()

@@ -458,7 +458,7 @@ def run_prune_retry(argv: list[str]) -> int:
                 + "\n"
             )
             args.output.write_text("FINISH-SIEVE-TEST\n")
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # recorded as the run outcome
         evidence.update(error=str(error), traceback=traceback.format_exc())
         save()
         return 1

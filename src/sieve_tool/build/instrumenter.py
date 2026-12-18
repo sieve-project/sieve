@@ -4,12 +4,13 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from sieve_tool.paths import cache_path, repository_root
 from sieve_tool.process import run
 
 
-def run_instrumenter(config):
+def run_instrumenter(config: dict[str, Any]) -> None:
     binary = cache_path("bin", "sieve-instrumenter")
     binary.parent.mkdir(parents=True, exist_ok=True)
     run(

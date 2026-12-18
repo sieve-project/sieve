@@ -4,7 +4,7 @@ import os
 import sys
 
 
-def main():
+def main() -> None:
     arguments = sys.argv[1:]
     if (
         arguments

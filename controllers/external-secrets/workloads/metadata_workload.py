@@ -1,6 +1,7 @@
 """Metadata lifetime adapter for External Secrets' managed Secret template."""
 
 import base64
+import contextlib
 import json
 
 from sieve_tool.workloads.child_repair import Wait
@@ -97,12 +98,10 @@ class ExternalSecretMetadata:
         parent, child = get(self.parent_kind, name), get("secret", name)
         value, generation = None, None
         if child is not None:
-            try:
+            with contextlib.suppress(ValueError, UnicodeDecodeError):
                 value = base64.b64decode(
                     child.get("data", {}).get("marker", ""), validate=True
                 ).decode()
-            except ValueError, UnicodeDecodeError:
-                pass
         if (
             parent is not None
             and ready(parent)

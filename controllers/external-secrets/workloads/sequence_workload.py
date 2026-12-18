@@ -1,6 +1,7 @@
 """Map bounded state histories onto the credential-free fake provider."""
 
 import base64
+import contextlib
 
 from updates import VALUES, setup
 
@@ -31,12 +32,10 @@ class ExternalSecretSequences:
         parent, child = get(self.parent_kind, self.name), get("secret", self.name)
         value = None
         if child is not None:
-            try:
+            with contextlib.suppress(ValueError, UnicodeDecodeError):
                 value = base64.b64decode(
                     child.get("data", {}).get("marker", ""), validate=True
                 ).decode()
-            except ValueError, UnicodeDecodeError:
-                pass
         generation = None
         if (
             parent is not None

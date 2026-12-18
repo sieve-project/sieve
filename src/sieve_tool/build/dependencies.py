@@ -8,7 +8,7 @@ from sieve_tool.paths import add_mod_recursively
 from sieve_tool.process import run
 
 
-def install_module(module, sieve_dep_src_dir):
+def install_module(module: str, sieve_dep_src_dir: str | Path) -> None:
     """Use Go's resolved module directory, including custom module caches."""
     result = run(
         ["go", "mod", "download", "-json", module],

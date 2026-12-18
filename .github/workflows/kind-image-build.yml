@@ -57,9 +57,9 @@ jobs:
         run: uv sync --locked --no-dev
       - name: Build Image for v1.18
         run: |
-          uv run --locked --no-dev sieve build -m vanilla --push -r $IMAGE_NAMESPACE
-          uv run --locked --no-dev sieve build -m learn --push -r $IMAGE_NAMESPACE
-          uv run --locked --no-dev sieve build -m test --push -r $IMAGE_NAMESPACE
+          uv run --locked --no-dev sieve build --kubernetes-version v1.18.9 -m vanilla --push -r $IMAGE_NAMESPACE
+          uv run --locked --no-dev sieve build --kubernetes-version v1.18.9 -m learn --push -r $IMAGE_NAMESPACE
+          uv run --locked --no-dev sieve build --kubernetes-version v1.18.9 -m test --push -r $IMAGE_NAMESPACE
       # - name: Build Image for v1.23
       #   run: |
       #     uv run --locked --no-dev sieve build --kubernetes-version v1.23.16 -m vanilla --push -r $IMAGE_NAMESPACE

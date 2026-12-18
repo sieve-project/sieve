@@ -56,9 +56,9 @@ configuration and binaries live in `.cache/`, outside these modules.
 
 ## Build, learn, test
 
-1. `sieve build -m learn` or `test` builds an instrumented Kubernetes node image.
-   Add `--kubernetes-version` to match the controller's profile. Node sources
-   live under `.cache/kubernetes/`.
+1. `sieve build -m learn --kubernetes-version VERSION` (or `-m test`) builds an
+   instrumented Kubernetes node image. Use the `kubernetes_version` from the
+   controller's `config.json`. Node sources live under `.cache/kubernetes/`.
 2. `sieve build -c NAME -m learn` clones the pinned operator into
    `.cache/controllers/NAME/`, copies the client hooks, rewrites dependencies
    and annotated reconcile functions, then builds the image.

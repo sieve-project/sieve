@@ -5,7 +5,8 @@ import os
 import shlex
 import shutil
 import sys
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from sieve_tool.process import cleanup_budget, reset_cleanup_budget, run, settin
 
 
 @contextmanager
-def docker_build_scope():
+def docker_build_scope() -> Iterator[dict[str, str]]:
     docker = os.environ.get("SIEVE_REAL_DOCKER") or shutil.which("docker")
     if docker is None:
         raise FileNotFoundError("docker is not installed")
@@ -38,7 +39,7 @@ def docker_build_scope():
         + "\n"
     )
     reset_cleanup_budget()
-    failure = None
+    failure: BaseException | None = None
     try:
         # BuildKit cancels server-side builds on client disconnection. The
         # separate container lease also covers docker run/create build helpers.
@@ -89,7 +90,7 @@ def docker_build_scope():
                 + "\n"
             )
         except Exception as error:
-            try:
+            with suppress(OSError):
                 record.write_text(
                     json.dumps(
                         {
@@ -101,8 +102,6 @@ def docker_build_scope():
                     )
                     + "\n"
                 )
-            except OSError:
-                pass
             if failure is None:
                 raise
             failure.add_note(

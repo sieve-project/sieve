@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Generic, TypeVar
@@ -23,6 +24,8 @@ from sieve_tool.events import (
     get_event_signature,
     get_mask_by_resource_key,
 )
+
+log = logging.getLogger(__name__)
 
 INTER_RECONCILER_EDGE = "INTER-RECONCILER"
 INTRA_RECONCILER_EDGE = "INTRA-RECONCILER"
@@ -157,19 +160,13 @@ class EventGraph:
         # Be careful!!! The controller_hear_id and controller_write_id are only used to differentiate controller_hears/controller_writes
         # the id value does not indicate which controller_hear/controller_write happens earlier/later
         # TODO(xudong): maybe we should also make the id consistent with start_timestamp?
-        print("{} controller_hear vertices".format(len(self.controller_hear_vertices)))
-        print(
-            "{} controller_write vertices".format(len(self.controller_write_vertices))
+        log.info(f"{len(self.controller_hear_vertices)} controller_hear vertices")
+        log.info(f"{len(self.controller_write_vertices)} controller_write vertices")
+        log.info(
+            f"{len(self.controller_hear_controller_write_edges)} edges from controller_hear to controller_write"
         )
-        print(
-            "{} edges from controller_hear to controller_write".format(
-                len(self.controller_hear_controller_write_edges)
-            )
-        )
-        print(
-            "{} edges from controller_write to controller_hear".format(
-                len(self.controller_write_controller_hear_edges)
-            )
+        log.info(
+            f"{len(self.controller_write_controller_hear_edges)} edges from controller_write to controller_hear"
         )
         for i in range(len(self.controller_hear_vertices)):
             if i > 0:
@@ -336,7 +333,7 @@ class EventGraph:
             prev_hear_etype = EVENT_NONE_TYPE
             for i in range(len(vertices)):
                 cur_controller_hear = vertices[i].content
-                if not i == 0:
+                if i != 0:
                     prev_controller_hear = vertices[i - 1].content
                     prev_hear_obj_map = prev_controller_hear.obj_map
                     prev_hear_etype = prev_controller_hear.etype
@@ -499,10 +496,7 @@ def event_vertices_reachable(source: EventVertex, sink: EventVertex) -> bool:
 
 
 def event_vertices_connected(source: EventVertex, sink: EventVertex) -> bool:
-    for edge in source.out_inter_reconciler_edges:
-        if edge.sink.gid == sink.gid:
-            return True
-    return False
+    return any(edge.sink.gid == sink.gid for edge in source.out_inter_reconciler_edges)
 
 
 def _start(vertex: EventVertex) -> int:

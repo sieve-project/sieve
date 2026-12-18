@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import Sequence
 from typing import Literal
@@ -36,6 +37,8 @@ from sieve_tool.plans import (
     write_plan,
 )
 
+log = logging.getLogger(__name__)
+
 type HearDeletePair = tuple[EventVertex[ControllerHear], EventVertex[ControllerWrite]]
 
 
@@ -43,7 +46,7 @@ def stale_state_detectable_pass(
     test_context: TestContext,
     event_pairs: Sequence[HearDeletePair],
 ) -> list[HearDeletePair]:
-    print("Running stale state detectable pass...")
+    log.info("Running stale state detectable pass...")
     candidate_pairs = []
     for pair in event_pairs:
         controller_hear = pair[0].content
@@ -61,7 +64,7 @@ def stale_state_detectable_pass(
             controller_hear.signature_counter,
         ):
             candidate_pairs.append(pair)
-    print("{} -> {} edges".format(len(event_pairs), len(candidate_pairs)))
+    log.info(f"{len(event_pairs)} -> {len(candidate_pairs)} edges")
     return candidate_pairs
 
 
@@ -73,7 +76,7 @@ def get_stale_state_baseline(event_graph: EventGraph) -> list[HearDeletePair]:
         for controller_hear_vertex in controller_hear_vertices:
             controller_write = controller_write_vertex.content
             controller_hear = controller_hear_vertex.content
-            if not controller_write.etype == ControllerWriteTypes.DELETE:
+            if controller_write.etype != ControllerWriteTypes.DELETE:
                 continue
             write_after_hear = (
                 controller_write.start_timestamp > controller_hear.start_timestamp
@@ -88,14 +91,14 @@ def get_stale_state_baseline(event_graph: EventGraph) -> list[HearDeletePair]:
 def causality_pair_filtering_pass(
     event_pairs: Sequence[HearDeletePair],
 ) -> list[HearDeletePair]:
-    print("Running optional pass: causality-filtering...")
+    log.info("Running optional pass: causality-filtering...")
     candidate_pairs = []
     for pair in event_pairs:
         source = pair[0]
         sink = pair[1]
         if event_vertices_connected(source, sink):
             candidate_pairs.append(pair)
-    print("{} -> {} edges".format(len(event_pairs), len(candidate_pairs)))
+    log.info(f"{len(event_pairs)} -> {len(candidate_pairs)} edges")
     return candidate_pairs
 
 
@@ -103,7 +106,7 @@ def reversed_effect_filtering_pass(
     event_pairs: Sequence[HearDeletePair],
     event_graph: EventGraph,
 ) -> list[HearDeletePair]:
-    print("Running optional pass: reversed-effect-filtering...")
+    log.info("Running optional pass: reversed-effect-filtering...")
     candidate_pairs = []
     hear_key_to_vertices = event_graph.controller_hear_key_to_vertices
     for pair in event_pairs:
@@ -128,7 +131,7 @@ def reversed_effect_filtering_pass(
             reversed_effect = True
         if reversed_effect:
             candidate_pairs.append(pair)
-    print("{} -> {} edges".format(len(event_pairs), len(candidate_pairs)))
+    log.info(f"{len(event_pairs)} -> {len(candidate_pairs)} edges")
     return candidate_pairs
 
 
@@ -161,10 +164,10 @@ def decide_stale_state_timing(
                     and next_vertex.content.key == sink_vertex.content.key
                 ):
                     if reconcile_cnt == 0:
-                        print("decide timing: before")
+                        log.debug("decide timing: before")
                         return "before"
                     else:
-                        print("decide timing: both")
+                        log.debug("decide timing: both")
                         return "both"
             cur_vertex = next_vertex
         elif len(sink_vertex.out_intra_reconciler_edges) == 0:
@@ -272,24 +275,12 @@ def stale_state_analysis(
 
         timing = decide_stale_state_timing(source, sink)
 
-        if timing == "after":
+        if timing == "after" or timing == "before":
             stale_state_test_plan = generate_stale_state_test_plan(
                 test_context, controller_hear, controller_write, timing
             )
             i += 1
-            file_name = os.path.join(
-                path, "stale-state-test-plan-{}.yaml".format(str(i))
-            )
-            if test_context.common_config.persist_test_plans_enabled:
-                write_plan(stale_state_test_plan, file_name)
-        elif timing == "before":
-            stale_state_test_plan = generate_stale_state_test_plan(
-                test_context, controller_hear, controller_write, timing
-            )
-            i += 1
-            file_name = os.path.join(
-                path, "stale-state-test-plan-{}.yaml".format(str(i))
-            )
+            file_name = os.path.join(path, f"stale-state-test-plan-{str(i)}.yaml")
             if test_context.common_config.persist_test_plans_enabled:
                 write_plan(stale_state_test_plan, file_name)
         else:
@@ -297,9 +288,7 @@ def stale_state_analysis(
                 test_context, controller_hear, controller_write, "after"
             )
             i += 1
-            file_name = os.path.join(
-                path, "stale-state-test-plan-{}.yaml".format(str(i))
-            )
+            file_name = os.path.join(path, f"stale-state-test-plan-{str(i)}.yaml")
             if test_context.common_config.persist_test_plans_enabled:
                 write_plan(stale_state_test_plan, file_name)
 
@@ -307,9 +296,7 @@ def stale_state_analysis(
                 test_context, controller_hear, controller_write, "before"
             )
             i += 1
-            file_name = os.path.join(
-                path, "stale-state-test-plan-{}.yaml".format(str(i))
-            )
+            file_name = os.path.join(path, f"stale-state-test-plan-{str(i)}.yaml")
             if test_context.common_config.persist_test_plans_enabled:
                 write_plan(stale_state_test_plan, file_name)
             baseline_spec_number += 1
@@ -317,7 +304,7 @@ def stale_state_analysis(
             after_p2_spec_number += 1
             final_spec_number += 1
 
-    cprint("Generated {} stale-state test plan(s) in {}".format(i, path), Color.OKGREEN)
+    cprint(f"Generated {i} stale-state test plan(s) in {path}", Color.OKGREEN)
     return (
         baseline_spec_number,
         after_p1_spec_number,

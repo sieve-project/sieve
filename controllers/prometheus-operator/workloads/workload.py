@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import sys
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from sieve_tool.process import Result, execution
 from sieve_tool.workloads.kube import (
@@ -38,7 +40,7 @@ class Recorder:
 
     @staticmethod
     def now() -> str:
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()
 
     def append(self, path: Path, record: dict[str, Any]) -> None:
         with path.open("a", encoding="utf-8") as stream:
@@ -600,7 +602,7 @@ def run_workload(argv: list[str]) -> int:
     try:
         with execution(log_dir=args.output.parent / "kubectl-commands"):
             run(args)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # recorded as the run outcome
         args.output.parent.mkdir(parents=True, exist_ok=True)
         failed: dict[str, Any] = {
             "status": "harness-failed",
@@ -609,10 +611,8 @@ def run_workload(argv: list[str]) -> int:
             "workload": args.workload,
         }
         if evidence_path.exists():
-            try:
+            with contextlib.suppress(json.JSONDecodeError):
                 failed = {**json.loads(evidence_path.read_text()), **failed}
-            except json.JSONDecodeError:
-                pass
         evidence_path.write_text(json.dumps(failed, indent=2, sort_keys=True) + "\n")
         print(str(exc), file=sys.stderr)
         return 1

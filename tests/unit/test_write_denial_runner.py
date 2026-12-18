@@ -231,7 +231,7 @@ def test_kubectl_probes_run_as_the_operator_with_server_dry_runs(kubectl_api):
     assert update["argv"][:3] == ["patch", "configmaps", CHILD]
     assert "--dry-run=server" in update["argv"]
     assert f"--as={OPERATOR}" in update["argv"]
-    assert ["--namespace", NS] == update["argv"][-3:-1]
+    assert update["argv"][-3:-1] == ["--namespace", NS]
     assert not any(a.startswith("--as=") for a in admin["argv"])
     assert status["argv"][1] == "widgets.v1.probe.sieve.dev"
     assert "--subresource=status" in status["argv"]

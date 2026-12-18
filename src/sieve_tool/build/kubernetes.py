@@ -1,5 +1,6 @@
 """Download, instrument, and build Kubernetes node images."""
 
+import logging
 import os
 import shutil
 import sys
@@ -11,13 +12,15 @@ from sieve_tool.process import ProcessError, ProcessTimeout, bounded, run
 from .instrumenter import run_instrumenter
 from .resources import docker_build_scope
 
+log = logging.getLogger(__name__)
 
-def kubernetes_source():
+
+def kubernetes_source() -> Path:
     return cache_path("kubernetes", "src", "k8s.io", "kubernetes")
 
 
 @bounded("network")
-def download_kubernetes(version, *, checkout=None):
+def download_kubernetes(version: str, *, checkout: str | Path | None = None) -> None:
     """
     Download Kubernetes into the build cache and check out the specified version.
 
@@ -38,7 +41,7 @@ def download_kubernetes(version, *, checkout=None):
     )
     if cached is not None and cached.returncode == 0:
         revision = cached.stdout.strip()
-        print("Reusing Kubernetes checkout at {} ({})".format(version, revision))
+        log.info(f"Reusing Kubernetes checkout at {version} ({revision})")
         run(
             ["git", "-C", checkout, "reset", "--hard", revision],
             check=True,
@@ -84,10 +87,8 @@ def download_kubernetes(version, *, checkout=None):
             except ProcessError, ProcessTimeout:
                 if attempt == 2:
                     raise
-                print(
-                    "Kubernetes source download failed; retrying ({}/3)".format(
-                        attempt + 2
-                    )
+                log.info(
+                    f"Kubernetes source download failed; retrying ({attempt + 2}/3)"
                 )
     run(
         ["git", "-C", checkout, "checkout", "-B", "sieve", version],
@@ -97,7 +98,7 @@ def download_kubernetes(version, *, checkout=None):
     )
 
 
-def install_client(version):
+def install_client(version: str) -> None:
     checkout = kubernetes_source()
     with (checkout / "staging/src/k8s.io/apiserver/go.mod").open("a") as stream:
         stream.write(
@@ -116,7 +117,7 @@ def install_client(version):
 
 
 @bounded("build")
-def build_node(version, mode, registry, push):
+def build_node(version: str, mode: str, registry: str, push: bool) -> None:
     download_kubernetes(version)
     install_client(version)
     checkout = kubernetes_source()
@@ -169,7 +170,7 @@ def build_node(version, mode, registry, push):
         )
 
 
-def build_nodes(version, mode, registry, push=False):
+def build_nodes(version: str, mode: str, registry: str, push: bool = False) -> None:
     modes = ("learn", "test", "vanilla") if mode == "all" else (mode,)
     for selected in modes:
         build_node(version, selected, registry, push)

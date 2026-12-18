@@ -1,11 +1,9 @@
-from sieve_tool.oracle.results import TestResult
-from sieve_tool.plans import load_plan
-
 """Execute workloads and apply analysis/oracles; no CLI or import-time I/O."""
 
 import errno
 import glob
 import json
+import logging
 import os
 import shutil
 import socket
@@ -13,11 +11,12 @@ import time
 import traceback
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from sieve_tool.analysis import analyze
-from sieve_tool.config import get_common_config, load_controller_config
+from sieve_tool.config import CommonConfig, get_common_config, load_controller_config
 from sieve_tool.constants import RunMode
 from sieve_tool.context import TestContext, first_pass_learn_result_dir
 from sieve_tool.oracle.messages import print_error_and_debugging_info
@@ -28,7 +27,9 @@ from sieve_tool.oracle.oracle import (
     save_history,
     save_state,
 )
+from sieve_tool.oracle.results import TestResult
 from sieve_tool.paths import asset_path, repository_root, rmtree_if_exists
+from sieve_tool.plans import load_plan
 from sieve_tool.process import cleanup_budget, execution, reset_cleanup_budget
 from sieve_tool.reporting.fault_proofs import audit_fault
 
@@ -40,12 +41,14 @@ from .cluster import (
 )
 from .workload import collect_diagnostics, run_workload
 
+log = logging.getLogger(__name__)
+
 
 def save_run_result(
     test_context: TestContext,
-    test_result: TestResult,
-    start_time,
-):
+    test_result: TestResult | None,
+    start_time: float,
+) -> None:
     """
     Save the testing result into a json file for later debugging.
     The test result json contains the test plan, the errors detected by the oracles and so on.
@@ -63,9 +66,9 @@ def save_run_result(
                     test_context.original_test_plan: {
                         "duration": time.time() - start_time,
                         **test_result.to_dict(),
-                        "test_plan_content": open(
+                        "test_plan_content": Path(
                             test_context.original_test_plan
-                        ).read()
+                        ).read_text()
                         if test_context.mode == RunMode.TEST
                         else "",
                         "host": socket.gethostname(),
@@ -85,12 +88,7 @@ def save_run_result(
     }
 
     # Write the raw test result beside the per-plan artifact tree.
-    result_filename = "{}/{}-{}-{}.json".format(
-        test_context.result_root_dir,
-        test_context.controller,
-        test_context.test_workload,
-        os.path.basename(test_context.original_test_plan),
-    )
+    result_filename = f"{test_context.result_root_dir}/{test_context.controller}-{test_context.test_workload}-{os.path.basename(test_context.original_test_plan)}.json"
     if not os.path.exists(os.path.dirname(result_filename)):
         try:
             os.makedirs(os.path.dirname(result_filename))
@@ -117,7 +115,7 @@ def save_run_result(
     )
 
 
-def save_history_and_end_state(test_context: TestContext):
+def save_history_and_end_state(test_context: TestContext) -> None:
     """
     Generate three files:
     (1) a list of controller related objects (e.g., the controller pod) which will not be considered when applying differential oracles
@@ -157,7 +155,7 @@ def post_process(
         return test_result
 
 
-def save_previous_learn_results(test_context: TestContext):
+def save_previous_learn_results(test_context: TestContext) -> None:
     """
     Move the learn result to a differen folder.
     This should be only called in learn mode with build_oracle enabled.
@@ -168,18 +166,16 @@ def save_previous_learn_results(test_context: TestContext):
     learn_res_dir = test_context.result_dir
     learn_prev_res_dir = first_pass_learn_result_dir(test_context.result_dir)
     assert os.path.isdir(learn_res_dir), (
-        "{} should exist after first pass of learn run".format(learn_res_dir)
+        f"{learn_res_dir} should exist after first pass of learn run"
     )
-    print(
-        "Moving the first pass learn result from {} to {}...".format(
-            learn_res_dir, learn_prev_res_dir
-        )
+    log.info(
+        f"Moving the first pass learn result from {learn_res_dir} to {learn_prev_res_dir}..."
     )
     rmtree_if_exists(learn_prev_res_dir)
     shutil.move(learn_res_dir, learn_prev_res_dir)
 
 
-def prepare_test_plan(test_context: TestContext):
+def prepare_test_plan(test_context: TestContext) -> None:
     """
     Prepare the test plan.
     The test plan for test mode details what fault to inject and when to inject.
@@ -192,25 +188,25 @@ def prepare_test_plan(test_context: TestContext):
             f"Result directory already exists: {test_context.result_dir}; choose a fresh --output"
         )
     os.makedirs(test_context.result_dir)
-    print("Sieve result dir: {}".format(test_context.result_dir))
+    log.info(f"Sieve result dir: {test_context.result_dir}")
     # Prepare the test plan for different modes
     if test_context.mode == RunMode.LEARN:
         # The plan for learn mode just contains the CRD list to fliter out events irrelevant to the controller
-        print("Config for learn mode: {}".format(test_context.test_plan))
+        log.info(f"Config for learn mode: {test_context.test_plan}")
         create_plan_for_learn_mode(test_context)
     elif test_context.mode == RunMode.VANILLA:
         # The plan for vanilla mode is basically empty
-        print("Config for vanilla mode: {}".format(test_context.test_plan))
+        log.info(f"Config for vanilla mode: {test_context.test_plan}")
         create_plan_for_vanilla_mode(test_context)
     else:
         # The test plan details what fault to inject and where to inject
         # and is generated by learn mode
         assert test_context.mode == RunMode.TEST
-        print("Test plan: {}".format(test_context.test_plan))
+        log.info(f"Test plan: {test_context.test_plan}")
         create_plan_for_test_mode(test_context)
 
 
-def run_test(test_context: TestContext) -> TestResult:
+def run_test(test_context: TestContext) -> TestResult | None:
     cluster_started = False
     try:
         if test_context.postprocess:
@@ -256,25 +252,26 @@ def run_test(test_context: TestContext) -> TestResult:
         if cluster_started:
             with cleanup_budget():
                 try:
-                    directory = (
+                    result_directory = (
                         Path(test_context.result_dir)
                         if hasattr(test_context, "result_dir")
                         else None
                     )
                     if (
-                        directory is not None
-                        and not (directory / "diagnostics.json").exists()
+                        result_directory is not None
+                        and not (result_directory / "diagnostics.json").exists()
                     ):
                         collect_diagnostics(test_context)
-                except Exception as secondary:
+                # Keep the original failure; later ones become notes on it.
+                except Exception as secondary:  # noqa: BLE001
                     primary.add_note(f"Diagnostic collection also failed: {secondary}")
                 try:
                     teardown_cluster()
-                except Exception as secondary:
+                except Exception as secondary:  # noqa: BLE001  # noted on the original failure
                     primary.add_note(f"Cluster cleanup also failed: {secondary}")
         if not isinstance(primary, Exception):
             raise
-        print(error)
+        log.error("%s", error)
         return TestResult(
             injection_completed=False,
             workload_completed=False,
@@ -286,18 +283,20 @@ def run_test(test_context: TestContext) -> TestResult:
         )
 
 
-def create_plan_for_test_mode(test_context: TestContext):
+def create_plan_for_test_mode(test_context: TestContext) -> None:
     test_plan_content = load_plan(test_context.original_test_plan).to_dict()
     # TODO: we should probably just add the annotatedReconcileStackFrame when generating the test plan.
     test_plan_content["annotatedReconcileStackFrame"] = [
         i for i in test_context.controller_config.annotated_reconcile_functions.values()
     ]
-    yaml.dump(test_plan_content, open(test_context.test_plan, "w"), sort_keys=False)
+    Path(test_context.test_plan).write_text(
+        yaml.dump(test_plan_content, sort_keys=False)
+    )
 
 
-def create_plan_for_learn_mode(test_context: TestContext):
+def create_plan_for_learn_mode(test_context: TestContext) -> None:
     crd_list = test_context.controller_config.custom_resource_definitions
-    learn_plan_content = {}
+    learn_plan_content: dict[str, Any] = {}
     # NOTE: we use the CRD list to focus on recording the events relevant to the controller during learn run
     # Here we assume all the relevant events are related to the CR objects or their owned objects
     # TODO: support customized defintion of "relevant events"
@@ -308,43 +307,47 @@ def create_plan_for_learn_mode(test_context: TestContext):
     learn_plan_content["annotatedReconcileStackFrame"] = [
         i for i in test_context.controller_config.annotated_reconcile_functions.values()
     ]
-    yaml.dump(learn_plan_content, open(test_context.test_plan, "w"), sort_keys=False)
+    Path(test_context.test_plan).write_text(
+        yaml.dump(learn_plan_content, sort_keys=False)
+    )
 
 
-def create_plan_for_vanilla_mode(test_context: TestContext):
-    vanilla_plan_content = {}
-    yaml.dump(vanilla_plan_content, open(test_context.test_plan, "w"), sort_keys=False)
+def create_plan_for_vanilla_mode(test_context: TestContext) -> None:
+    vanilla_plan_content: dict[str, Any] = {}
+    Path(test_context.test_plan).write_text(
+        yaml.dump(vanilla_plan_content, sort_keys=False)
+    )
 
 
-def get_test_workload_from_test_plan(test_plan_file):
+def get_test_workload_from_test_plan(test_plan_file: str | Path) -> str:
     return load_plan(test_plan_file).workload
 
 
 def run(
-    controller_config_dir,
-    test_workload,
-    result_root_dir,
-    mode,
-    test_plan,
-    container_registry,
-    postprocess,
-    build_oracle,
+    controller_config_dir: str | Path,
+    test_workload: str | None,
+    result_root_dir: str | Path,
+    mode: str,
+    test_plan: str,
+    container_registry: str,
+    postprocess: bool,
+    build_oracle: bool,
     *,
-    oracle_root=None,
-    common_config=None,
-):
+    oracle_root: str | None = None,
+    common_config: CommonConfig | None = None,
+) -> tuple[TestResult | None, TestContext]:
     """
     Prepare the test context based on the input options and the configurations
     and start to run the test.
     """
-    controller_config_dir = str(asset_path(controller_config_dir).resolve())
-    result_root_dir = str(Path(result_root_dir).expanduser().resolve())
+    config_directory = str(asset_path(controller_config_dir).resolve())
+    result_root = str(Path(result_root_dir).expanduser().resolve())
     common_config = common_config or get_common_config()
-    controller_config = load_controller_config(controller_config_dir)
+    controller_config = load_controller_config(config_directory)
     if test_workload is None:
         assert mode == RunMode.TEST
         test_workload = get_test_workload_from_test_plan(test_plan)
-        print("Get test workload {} from test plan".format(test_workload))
+        log.info(f"Get test workload {test_workload} from test plan")
     num_apiservers, num_workers, use_csi_driver = generate_testing_cluster_config(
         mode, controller_config, test_plan, test_workload
     )
@@ -358,14 +361,12 @@ def run(
         or (mode == RunMode.LEARN and build_oracle)
         or mode == RunMode.VANILLA
     ), (
-        "The oracle dir: {} must exist unless (1) you are running vanilla mode or (2) build_oracle is enabled".format(
-            oracle_dir
-        )
+        f"The oracle dir: {oracle_dir} must exist unless (1) you are running vanilla mode or (2) build_oracle is enabled"
     )
     os.makedirs(oracle_dir, exist_ok=True)
     if mode == RunMode.TEST:
         result_dir = os.path.join(
-            result_root_dir,
+            result_root,
             controller_config.controller_name,
             test_workload,
             mode,
@@ -373,7 +374,7 @@ def run(
         )
     else:
         result_dir = os.path.join(
-            result_root_dir,
+            result_root,
             controller_config.controller_name,
             test_workload,
             mode,
@@ -384,14 +385,14 @@ def run(
     # Prepare the context for testing the controller
     test_context = TestContext(
         controller=controller_config.controller_name,
-        controller_config_dir=controller_config_dir,
+        controller_config_dir=config_directory,
         test_workload=test_workload,
         mode=mode,
         postprocess=postprocess,
         build_oracle=build_oracle,
         original_test_plan=test_plan,
         test_plan=test_plan_to_run,
-        result_root_dir=result_root_dir,
+        result_root_dir=result_root,
         result_dir=result_dir,
         oracle_dir=oracle_dir,
         container_registry=container_registry,
@@ -420,30 +421,28 @@ def run(
 
 
 def run_batch(
-    controller,
-    test_workload,
-    dir,
-    mode,
-    test_plan_folder,
-    docker,
-    postprocess,
-    build_oracle,
+    controller: str | Path,
+    test_workload: str | None,
+    dir: str | Path,
+    mode: str,
+    test_plan_folder: str,
+    docker: str,
+    postprocess: bool,
+    build_oracle: bool,
     *,
-    oracle_root=None,
-    common_config=None,
-):
+    oracle_root: str | None = None,
+    common_config: CommonConfig | None = None,
+) -> list[tuple[TestResult, TestContext]]:
     """
     Run multiple test plans in the test_plan_folder in a batch.
     """
     assert mode == RunMode.TEST, "batch mode only allowed in test mode for now"
-    assert os.path.isdir(test_plan_folder), "{} should be a folder".format(
-        test_plan_folder
-    )
+    assert os.path.isdir(test_plan_folder), f"{test_plan_folder} should be a folder"
     test_plans = glob.glob(os.path.join(test_plan_folder, "*.yaml"))
     for test_plan in test_plans:
         load_plan(test_plan)
-    print("Test plans to run:")
-    print("\n".join(test_plans))
+    log.info("Test plans to run:")
+    log.info("\n".join(test_plans))
     results = []
     for test_plan in sorted(test_plans):
         start_time = time.time()
@@ -459,12 +458,14 @@ def run_batch(
             oracle_root=oracle_root,
             common_config=common_config,
         )
-        results.append((test_result, test_context))
         save_run_result(
             test_context,
             test_result,
             start_time,
         )
+        # save_run_result rejects a missing result in test mode.
+        assert test_result is not None
+        results.append((test_result, test_context))
         outcome = Path(test_context.result_dir) / "process-outcome.json"
         timed_out = (
             outcome.exists()
@@ -475,7 +476,7 @@ def run_batch(
             or not test_result.workload_completed
             or timed_out
         ):
-            print(
+            log.info(
                 "Stopping batch after an execution failure; retained plans have not been retried"
             )
             break

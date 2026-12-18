@@ -8,8 +8,8 @@ from sieve_tool.process import ProcessError
 from sieve_tool.process import run as run_process
 
 
-def run():
-    missing = []
+def run() -> int:
+    missing: list[str] = []
     for name, arguments in {
         "go": ["version"],
         "docker": ["info", "--format", "{{.ServerVersion}}"],

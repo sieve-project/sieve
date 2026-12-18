@@ -64,9 +64,10 @@ def generate_history_digest(
         if api_event.etype not in selected_types:
             continue
         generate_name = extract_generate_name(api_event.obj_map)
-        if generate_name is not None:
-            if is_generated_random_name(api_event.name, generate_name):
-                key = key[:-5] + "*"
+        if generate_name is not None and is_generated_random_name(
+            api_event.name, generate_name
+        ):
+            key = key[:-5] + "*"
         if key not in state_update_summary:
             state_update_summary[key] = copy.deepcopy(api_event_empty_entry)
         state_update_summary[key][api_event.etype] += 1
@@ -90,20 +91,16 @@ def apply_safety_checker(
                 current_state[event["key"]] = None
             else:
                 current_state[event["key"]] = event["state"]
-            existing_resource_cnt = 0
-            for key in current_state:
-                if current_state[key] is not None:
-                    existing_resource_cnt += 1
-            if existing_resource_cnt == len(current_state):
-                if not customized_checker(current_state):
-                    messages.append(
-                        generate_alarm(
-                            "Safety violation:",
-                            "checker {} failed on state {} in history.json".format(
-                                checker_name, event["number"]
-                            ),
-                        )
+            all_exist = all(value is not None for value in current_state.values())
+            if all_exist and not customized_checker(current_state):
+                messages.append(
+                    generate_alarm(
+                        "Safety violation:",
+                        "checker {} failed on state {} in history.json".format(
+                            checker_name, event["number"]
+                        ),
                     )
+                )
     messages.sort()
     return messages
 
@@ -140,12 +137,7 @@ def compare_history_digests(
                 messages.append(
                     generate_alarm(
                         "State-update summaries inconsistency:",
-                        "{} {} inconsistency: {} event(s) seen during reference run, but {} seen during testing run".format(
-                            key,
-                            etype,
-                            str(reference_counts[etype]),
-                            str(counts[etype]),
-                        ),
+                        f"{key} {etype} inconsistency: {str(reference_counts[etype])} event(s) seen during reference run, but {str(counts[etype])} seen during testing run",
                     )
                 )
     messages.sort()

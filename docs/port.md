@@ -135,7 +135,7 @@ and `bounded-sequences`; set an entry yourself only to change it.
 
 Now you are all set. To test your controllers, just build the images:
 ```
-uv run --locked sieve build -m all
+uv run --locked sieve build -m all --kubernetes-version v1.24.10
 uv run --locked sieve build -c your-controller -m all
 ```
 First run Sieve learning stage

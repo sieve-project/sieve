@@ -473,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
             save()
             args.output.write_text("FINISH-SIEVE-TEST\n")
             return 0 if evidence["status"] == "passed" else 1
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
             evidence.update(status="incomplete", error=str(error))
             check("rolling_workload_completed", False)
             args.output.write_text("ERROR: " + str(error) + "\n")

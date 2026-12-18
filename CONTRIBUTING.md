@@ -110,11 +110,20 @@ behavior check pass. Instrumentation fixtures under `go/instrumenter/testdata/`
 check emitted source and execute it against the actual injected client offline.
 Their README describes deliberate snapshot updates.
 
-CI enforces explicit imports, Pyflakes, Bugbear, import ordering and formatting
-through Ruff. Mypy checks plans, configuration, paths, event records, trace
-decoding, analysis, fault generators, oracle comparisons/artifact boundaries and
-result models strictly. All three Go modules run race checks and `go vet`. Extend the typed boundary checks when moving another
-module to a complete typed interface; avoid blanket suppressions.
+CI runs Ruff and strict mypy over the whole `sieve_tool` package, and race
+checks and `go vet` over the three Go modules. Beyond Pyflakes, Bugbear and
+import order, Ruff enforces:
+
+- modern syntax (`UP`) and simpler forms (`SIM`);
+- at most 80 statements per function (controller workload scripts are exempt);
+- no `print` outside the CLI, console and reporting modules. Other modules log
+  through `logging`, which `sieve` prints to stdout;
+- no blind `except Exception`. Catch the errors you expect. Where a broad catch
+  is the point, such as recording a workload's outcome or keeping the first
+  failure while cleanup runs, mark it `# noqa: BLE001` and say why.
+
+Suppress one line at a time, with its code and a reason. File-wide exemptions
+live in `pyproject.toml` with a comment.
 
 A controller's scaffold intentionally has unfinished repository/version fields.
 Fill those fields before loading or building the profile. Controller settings

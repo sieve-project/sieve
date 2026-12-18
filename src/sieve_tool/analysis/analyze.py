@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,6 +26,8 @@ from sieve_tool.oracle.artifacts import read_mask
 from sieve_tool.paths import rmtree_if_exists
 from sieve_tool.trace import read_trace
 
+log = logging.getLogger(__name__)
+
 type HearWritePair = tuple[EventVertex[ControllerHear], EventVertex[WriteEvent]]
 type WriteHearPair = tuple[EventVertex[ControllerWrite], EventVertex[ControllerHear]]
 
@@ -34,7 +37,7 @@ def base_pass(
     controller_write_vertices: Sequence[EventVertex[ControllerWrite]],
     controller_non_k8s_write_vertices: Sequence[EventVertex[ControllerNonK8sWrite]],
 ) -> list[HearWritePair]:
-    print("Running base pass...")
+    log.info("Running base pass...")
     vertex_pairs = []
     write_vertices: list[EventVertex[WriteEvent]] = [
         *controller_write_vertices,
@@ -61,7 +64,7 @@ def base_pass(
 def hear_read_overlap_filtering_pass(
     vertex_pairs: Sequence[HearWritePair],
 ) -> list[HearWritePair]:
-    print("Running optional pass: hear-read-overlap-filtering...")
+    log.info("Running optional pass: hear-read-overlap-filtering...")
     pruned_vertex_pairs = []
     for pair in vertex_pairs:
         controller_hear_vertex = pair[0]
@@ -74,7 +77,7 @@ def hear_read_overlap_filtering_pass(
                 pruned_vertex_pairs.append(pair)
         else:
             pruned_vertex_pairs.append(pair)
-    print("<e, s> pairs: {} -> {}".format(len(vertex_pairs), len(pruned_vertex_pairs)))
+    log.info(f"<e, s> pairs: {len(vertex_pairs)} -> {len(pruned_vertex_pairs)}")
     return pruned_vertex_pairs
 
 
@@ -215,11 +218,7 @@ def generate_test_plans_from_learn_run(
             "final": final_spec_number,
         }
 
-    result_filename = "{}/{}-{}.json".format(
-        test_context.result_root_dir,
-        test_context.controller,
-        test_context.test_workload,
-    )
+    result_filename = f"{test_context.result_root_dir}/{test_context.controller}-{test_context.test_workload}.json"
     with open(result_filename, "w") as test_result_json:
         json.dump(
             sieve_learn_result,

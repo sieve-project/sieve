@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
             args.output.write_text("FINISH-SIEVE-TEST\n")
             save()
             return 0 if evidence["status"] == "passed" else 1
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
             evidence.update(status="incomplete", error=str(error))
             check("bootstrap_completed", False)
             args.output.write_text("ERROR: " + str(error) + "\n")

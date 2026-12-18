@@ -10,12 +10,14 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
+from types import FrameType, TracebackType
+from typing import IO, NoReturn, Self
 from uuid import uuid4
 
 DEFAULT_TIMEOUTS: dict[str, int | float] = {
@@ -29,8 +31,11 @@ DEFAULT_TIMEOUTS: dict[str, int | float] = {
     "cleanup": 120,
     "terminate": 10,
 }
-_settings = ContextVar("sieve_process_settings", default=None)
-_deadline = ContextVar("sieve_process_deadline", default=None)
+type Settings = tuple[dict[str, int | float], Path]
+_settings: ContextVar[Settings | None] = ContextVar(
+    "sieve_process_settings", default=None
+)
+_deadline: ContextVar[float | None] = ContextVar("sieve_process_deadline", default=None)
 _counter = itertools.count(1)
 
 
@@ -54,7 +59,7 @@ def validate_timeouts(overrides: object) -> dict[str, int | float]:
     return validated
 
 
-def settings():
+def settings() -> Settings:
     current = _settings.get()
     if current is None:
         from sieve_tool.config import get_common_config
@@ -67,11 +72,11 @@ def settings():
     return current
 
 
-def limit(category):
+def limit(category: str) -> int | float:
     return settings()[0][category]
 
 
-def remaining(seconds):
+def remaining(seconds: float) -> float:
     deadline = _deadline.get()
     return (
         min(seconds, max(0, deadline - time.monotonic()))
@@ -80,7 +85,7 @@ def remaining(seconds):
     )
 
 
-def request_timeout():
+def request_timeout() -> tuple[float, float]:
     seconds = remaining(limit("request"))
     if seconds <= 0:
         raise ProcessTimeout("Kubernetes request", seconds, None)
@@ -88,7 +93,10 @@ def request_timeout():
 
 
 @contextmanager
-def execution(timeouts=None, log_dir=None):
+def execution(
+    timeouts: Mapping[str, int | float] | None = None,
+    log_dir: str | os.PathLike[str] | None = None,
+) -> Iterator[None]:
     inherited, inherited_dir = settings()
     policy = validate_timeouts({**inherited, **(timeouts or {})})
     cleanup_token = _cleanup_end.set(None)
@@ -103,10 +111,11 @@ def execution(timeouts=None, log_dir=None):
 
 
 @contextmanager
-def deadline(seconds, *, fresh=False):
+def deadline(seconds: float, *, fresh: bool = False) -> Iterator[None]:
     end = time.monotonic() + seconds
-    if not fresh and _deadline.get() is not None:
-        end = min(end, _deadline.get())
+    inherited = _deadline.get()
+    if not fresh and inherited is not None:
+        end = min(end, inherited)
     token = _deadline.set(end)
     try:
         yield
@@ -114,10 +123,10 @@ def deadline(seconds, *, fresh=False):
         _deadline.reset(token)
 
 
-def bounded(category):
-    def decorate(function):
+def bounded[**P, R](category: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    def decorate(function: Callable[P, R]) -> Callable[P, R]:
         @wraps(function)
-        def call(*args, **kwargs):
+        def call(*args: P.args, **kwargs: P.kwargs) -> R:
             with deadline(limit(category)):
                 return function(*args, **kwargs)
 
@@ -127,19 +136,19 @@ def bounded(category):
 
 
 class Cancelled(KeyboardInterrupt):
-    def __init__(self, signum):
+    def __init__(self, signum: int) -> None:
         self.signum = signum
         super().__init__(f"Cancelled by signal {signum}")
 
 
 @contextmanager
-def cancellation_signals():
+def cancellation_signals() -> Iterator[None]:
     if threading.current_thread() is not threading.main_thread():
         yield
         return
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
 
-    def cancel(signum, frame):
+    def cancel(signum: int, frame: FrameType | None) -> NoReturn:
         raise Cancelled(signum)
 
     try:
@@ -160,7 +169,7 @@ class ProcessError(RuntimeError):
 
 
 class ProcessTimeout(ProcessError):
-    def __init__(self, operation, seconds, log):
+    def __init__(self, operation: str, seconds: float, log: str | Path | None) -> None:
         super().__init__(operation, None, log)
         self.seconds = seconds
         self.args = (f"{operation} exceeded its {seconds:g}s deadline; logs: {log}",)
@@ -196,7 +205,7 @@ class ManagedProcess:
             raise ProcessTimeout(operation, self.timeout, None)
         self.started = time.monotonic()
         self.closed = False
-        self.proc = None
+        self.proc: subprocess.Popen[bytes] | None = None
         _, directory = settings()
         directory.mkdir(parents=True, exist_ok=True)
         self.log = directory / f"{next(_counter):04d}-{uuid4().hex[:8]}"
@@ -206,12 +215,15 @@ class ManagedProcess:
         )
         self.err_path = self.log.with_suffix(".stderr.log")
         self.out_path.parent.mkdir(parents=True, exist_ok=True)
-        self.out = self.err = self.input_file = None
+        self.out: IO[bytes] | None = None
+        self.err: IO[bytes] | None = None
+        self.input_file: IO[bytes] | None = None
         try:
             self.out = self.out_path.open("wb")
             self.err = self.err_path.open("wb")
             if input is not None:
-                self.input_file = tempfile.TemporaryFile()
+                # Kept open for the child's stdin; closed with the logs.
+                self.input_file = tempfile.TemporaryFile()  # noqa: SIM115
                 self.input_file.write(
                     input.encode() if isinstance(input, str) else input
                 )
@@ -240,7 +252,7 @@ class ManagedProcess:
                 start_new_session=self.owns_session,
                 process_group=None if self.owns_session else 0,
             )
-            print(
+            print(  # noqa: T201  # the user follows long commands by this line
                 f"[sieve] {operation}: started (limit {self.timeout:g}s; logs {self.log})",
                 flush=True,
             )
@@ -253,7 +265,13 @@ class ManagedProcess:
             self.close("start_failed")
             raise
 
-    def event(self, status, **fields):
+    @property
+    def running(self) -> subprocess.Popen[bytes]:
+        if self.proc is None:
+            raise RuntimeError(f"{self.operation} has no process")
+        return self.proc
+
+    def event(self, status: str, **fields: object) -> None:
         # Labels, never environment values or full argv (which can carry secrets).
         data = {
             "operation": self.operation,
@@ -267,7 +285,7 @@ class ManagedProcess:
         with self.events.open("a") as stream:
             stream.write(json.dumps(data) + "\n")
 
-    def groups(self):
+    def groups(self) -> set[int]:
         # Only the process boundary uses ps. It is bounded independently so an
         # expired workload deadline cannot prevent descendant discovery.
         rows = subprocess.run(
@@ -280,12 +298,13 @@ class ManagedProcess:
         processes = [
             tuple(map(int, line.split())) for line in rows.splitlines() if line.strip()
         ]
-        selected = {self.proc.pid}
+        leader = self.running.pid
+        selected = {leader}
         if self.owns_session:
-            groups = {self.proc.pid}
+            groups = {leader}
             for pid, _, group in processes:
                 try:
-                    if os.getsid(pid) == self.proc.pid:
+                    if os.getsid(pid) == leader:
                         groups.add(group)
                 except ProcessLookupError:
                     pass
@@ -295,20 +314,18 @@ class ManagedProcess:
             if descendants <= selected:
                 break
             selected.update(descendants)
-        return {group for pid, _, group in processes if pid in selected} | {
-            self.proc.pid
-        }
+        return {group for pid, _, group in processes if pid in selected} | {leader}
 
-    def group_alive(self, group):
+    def group_alive(self, group: int) -> bool:
         try:
             os.killpg(group, 0)
             return True
         except ProcessLookupError:
             return False
         except PermissionError:
-            return self.proc.poll() is None
+            return self.running.poll() is None
 
-    def signal_groups(self, groups, signum):
+    def signal_groups(self, groups: set[int], signum: int) -> None:
         for group in groups:
             try:
                 os.killpg(group, signum)
@@ -318,10 +335,11 @@ class ManagedProcess:
                 if self.group_alive(group):
                     # Darwin has a short interval where an exiting child is
                     # unsignalable but has not become waitable yet.
-                    self.proc.wait(timeout=2)
+                    self.running.wait(timeout=2)
 
-    def terminate(self):
-        if self.proc is None:
+    def terminate(self) -> None:
+        proc = self.proc
+        if proc is None:
             return
         groups = self.groups()
         self.signal_groups(groups, signal.SIGTERM)
@@ -329,20 +347,20 @@ class ManagedProcess:
         if _in_cleanup.get():
             grace = min(grace, remaining(grace))
         end = time.monotonic() + grace
-        self.proc.poll()
+        proc.poll()
         while (
             any(self.group_alive(group) for group in groups) and time.monotonic() < end
         ):
-            self.proc.poll()
+            proc.poll()
             if self.owns_session:
                 discovered = self.groups()
                 self.signal_groups(discovered - groups, signal.SIGTERM)
                 groups.update(discovered)
             time.sleep(min(0.05, max(0, end - time.monotonic())))
         self.signal_groups(groups, signal.SIGKILL)
-        self.proc.wait(timeout=2)
+        proc.wait(timeout=2)
 
-    def close(self, status="stopped"):
+    def close(self, status: str = "stopped") -> None:
         if self.closed:
             return
         self.closed = True
@@ -357,23 +375,25 @@ class ManagedProcess:
             for stream in (self.out, self.err, self.input_file):
                 if stream is not None:
                     stream.close()
-            try:
+            # A full or unavailable log volume must not hide the original failure.
+            with suppress(OSError):
                 self.event(
                     status,
                     returncode=self.proc.returncode if self.proc is not None else None,
                 )
-            except OSError:
-                # A full/unavailable log volume must not hide the original failure.
-                pass
 
     def wait(
-        self, *, check=True, capture_output=False, max_capture_bytes=8 * 1024 * 1024
-    ):
+        self,
+        *,
+        check: bool = True,
+        capture_output: bool = False,
+        max_capture_bytes: int = 8 * 1024 * 1024,
+    ) -> Result:
         status = "failed"
         try:
             try:
                 seconds = max(0, self.timeout - (time.monotonic() - self.started))
-                code = self.proc.wait(timeout=seconds)
+                code = self.running.wait(timeout=seconds)
             except subprocess.TimeoutExpired:
                 status = "timed_out"
                 raise ProcessTimeout(self.operation, self.timeout, self.log) from None
@@ -398,10 +418,15 @@ class ManagedProcess:
             err = self.err_path.read_text(errors="replace")
         return Result(code, out, err, time.monotonic() - self.started, self.log)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, kind, value, tb):
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        value: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         self.close("cancelled" if kind else "stopped")
 
 
@@ -434,8 +459,10 @@ def run(
         return child.wait(check=check, capture_output=capture_output)
 
 
-_cleanup_end = ContextVar("sieve_cleanup_deadline", default=None)
-_in_cleanup = ContextVar("sieve_in_cleanup", default=False)
+_cleanup_end: ContextVar[float | None] = ContextVar(
+    "sieve_cleanup_deadline", default=None
+)
+_in_cleanup: ContextVar[bool] = ContextVar("sieve_in_cleanup", default=False)
 
 
 def reset_cleanup_budget() -> None:
@@ -443,7 +470,7 @@ def reset_cleanup_budget() -> None:
 
 
 @contextmanager
-def cleanup_budget():
+def cleanup_budget() -> Iterator[None]:
     end = _cleanup_end.get()
     if end is None:
         end = time.monotonic() + limit("cleanup")
@@ -457,7 +484,7 @@ def cleanup_budget():
 
 
 @contextmanager
-def wall_timeout(operation, seconds):
+def wall_timeout(operation: str, seconds: float) -> Iterator[None]:
     """Bound synchronous SDK calls, including a peer that trickles response data."""
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError("Bounded SDK calls require the main thread")
@@ -466,15 +493,11 @@ def wall_timeout(operation, seconds):
         raise ProcessTimeout(operation, seconds, None)
     previous_handler = signal.getsignal(signal.SIGALRM)
     previous_timer = signal.getitimer(signal.ITIMER_REAL)
-    if previous_timer[0] and not getattr(previous_handler, "_sieve_timeout", False):
+    if previous_timer[0] and not isinstance(previous_handler, _Expire):
         raise RuntimeError("SIGALRM is already owned by another deadline handler")
     started = time.monotonic()
 
-    def expire(signum, frame):
-        raise ProcessTimeout(operation, seconds, None)
-
-    expire._sieve_timeout = True
-    signal.signal(signal.SIGALRM, expire)
+    signal.signal(signal.SIGALRM, _Expire(operation, seconds))
     signal.setitimer(
         signal.ITIMER_REAL,
         min(seconds, previous_timer[0]) if previous_timer[0] else seconds,
@@ -488,3 +511,13 @@ def wall_timeout(operation, seconds):
             leftover = previous_timer[0] - (time.monotonic() - started)
             if leftover > 0:
                 signal.setitimer(signal.ITIMER_REAL, leftover, previous_timer[1])
+
+
+class _Expire:
+    """SIGALRM handler for wall_timeout; nested deadlines recognize it by type."""
+
+    def __init__(self, operation: str, seconds: float) -> None:
+        self.operation, self.seconds = operation, seconds
+
+    def __call__(self, signum: int, frame: FrameType | None) -> NoReturn:
+        raise ProcessTimeout(self.operation, self.seconds, None)

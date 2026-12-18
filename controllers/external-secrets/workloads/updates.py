@@ -278,7 +278,7 @@ def run(arguments: Sequence[str]) -> int:
             evidence.update(status="converged", settle_seconds=args.settle_seconds)
             IndependentUpdates.model_validate({**source, "status": "completed"})
             source["status"] = "completed"
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
             evidence["error"] = str(error)
             source["status"] = "failed"
             args.output.write_text(str(error) + "\n")

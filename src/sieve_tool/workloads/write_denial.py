@@ -24,7 +24,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -159,18 +159,21 @@ class Kubectl(Protocol):
 
 
 def _final_view(case: DenialCase, adapter: DenialAdapter, api: Any) -> Resource:
-    """The parent's status and the adapter's view of its children, for triage."""
+    """The parent's status and the adapter's view of its children, for triage.
+
+    Best effort: a failure here is recorded in the view, never raised.
+    """
     view: Resource = {}
     try:
         parent = adapter.parent(case, api)
         view["parentStatus"] = None if parent is None else parent.get("status")
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # best-effort triage view
         view["parentStatus"] = {"error": f"{type(error).__name__}: {error}"}
     describe = getattr(adapter, "describe", None)
     if describe is not None:
         try:
             view["adapter"] = describe(case, api)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # best-effort triage view
             view["adapter"] = {"error": f"{type(error).__name__}: {error}"}
     return view
 
@@ -330,6 +333,237 @@ def condition_summary(resource: Resource | None) -> list[dict[str, Any]] | None:
     return summary
 
 
+@dataclass
+class _Observed:
+    """What the poll loop saw while the operator's writes were denied."""
+
+    false_ready: bool = False
+    status_marker: bool = False
+    parent_uids: dict[str, str | None] = field(default_factory=dict)
+
+
+class _CaseRun:
+    """One write-denial case: its clock, its samples file and its evidence."""
+
+    def __init__(
+        self,
+        case: DenialCase,
+        adapter: DenialAdapter,
+        api: Api,
+        directory: Path,
+        options: RunOptions,
+        clock: Clock,
+        evidence: dict[str, Any],
+    ) -> None:
+        self.case, self.adapter, self.api = case, adapter, api
+        self.options, self.clock, self.evidence = options, clock, evidence
+        self.samples_path = directory / "write-denial-samples.jsonl"
+        self.samples_path.write_text("")
+        self.started = clock.monotonic()
+        self.proofs: dict[str, Any] = {}
+
+    def elapsed(self) -> float:
+        return round(self.clock.monotonic() - self.started, 3)
+
+    def sample(self, phase: str, **values: Any) -> None:
+        with self.samples_path.open("a", encoding="utf-8") as stream:
+            stream.write(
+                json.dumps(
+                    {"phase": phase, "t": self.elapsed(), **values}, sort_keys=True
+                )
+                + "\n"
+            )
+
+    def wait(self, predicate: Callable[[], bool], timeout: float, phase: str) -> bool:
+        clock = self.clock
+        end = clock.monotonic() + timeout
+        while True:
+            ok = predicate()
+            self.sample(phase, ok=ok)
+            if ok:
+                return True
+            if clock.monotonic() >= end:
+                return False
+            clock.sleep(min(self.options.poll_seconds, max(0, end - clock.monotonic())))
+
+    def stable(self, predicate: Callable[[], bool], timeout: float, phase: str) -> bool:
+        clock = self.clock
+        end = clock.monotonic() + timeout
+        since: float | None = None
+        while True:
+            ok = predicate()
+            now = clock.monotonic()
+            self.sample(phase, ok=ok)
+            if not ok:
+                since = None
+            elif since is None:
+                since = now
+            if since is not None and now - since >= self.options.stable_seconds:
+                self.evidence.setdefault("timings", {})[phase + "Seconds"] = round(
+                    since - (end - timeout), 3
+                )
+                return True
+            if now >= end:
+                return False
+            clock.sleep(self.options.poll_seconds)
+
+    def count(self) -> int:
+        return denial_count(self.api.metrics(), self.case.policy_name)
+
+    def healthy(self) -> bool:
+        return self.adapter.healthy(self.case, self.api)
+
+    def start(self) -> None:
+        """Create the parent, or change it, so the operator has work to do."""
+        if self.case.kind == "create-at-start":
+            self.adapter.create_parent(self.case, self.api)
+        else:
+            self.adapter.trigger(self.case, self.api)
+
+    def baseline(self) -> None:
+        case, adapter, api = self.case, self.adapter, self.api
+        adapter.prepare(case, api)
+        if case.kind == "create-at-start":
+            return
+        adapter.create_parent(case, api)
+        if not self.wait(
+            lambda: adapter.baseline_ready(case, api),
+            self.options.ready_timeout,
+            "baseline",
+        ):
+            raise WorkloadError("baseline did not become ready")
+
+    def control(self) -> tuple[dict[str, bool], Verdict]:
+        self.start()
+        recovered = self.stable(self.healthy, self.options.ready_timeout, "recovery")
+        return {"recovered": recovered}, "passed" if recovered else "control_failed"
+
+    def prove(
+        self,
+        name: str,
+        check: Callable[[ProbeResult], bool],
+        phase: str,
+        failure: str,
+    ) -> None:
+        """Probe as the operator until check passes, and keep the last probe."""
+        proof: list[ProbeResult] = []
+
+        def proven() -> bool:
+            result = self.api.probe(self.case, as_user=self.adapter.operator_username)
+            proof[:] = [result]
+            return check(result)
+
+        passed = self.wait(proven, self.options.proof_timeout, phase)
+        self.proofs[name] = vars(proof[0])
+        if not passed:
+            raise WorkloadError(failure)
+
+    def denied(self) -> tuple[dict[str, bool] | None, Verdict]:
+        """Deny the operator's writes, watch it, lift the denial, and judge."""
+        case, adapter, api = self.case, self.adapter, self.api
+        self.evidence["proofs"] = self.proofs
+        self.prove(
+            "denied",
+            lambda result: denied(result.output, case),
+            "proof",
+            "denial not effective within proof timeout",
+        )
+        allowed = api.probe(case, as_user=None)
+        self.proofs["harnessAllowed"] = vars(allowed)
+        if allowed.returncode != 0:
+            raise WorkloadError("denial also blocks the harness user")
+        after_proof = self.count()
+        since = self.clock.wall()
+        self.evidence["deniedAt"] = since.isoformat()
+        self.start()
+        observed = self.observe(after_proof)
+        before_lift = self.count()
+        self.evidence["denials"] = {
+            "afterProof": after_proof,
+            "beforeLift": before_lift,
+        }
+        surfaced = self.surfaced(observed, since)
+
+        _, lift = policy_manifests(case, adapter.operator_username, "Audit")
+        api.apply(lift)
+        self.prove(
+            "lifted", _lifted, "lift", "denial lift not confirmed within proof timeout"
+        )
+        recovered = self.stable(self.healthy, self.options.recovery_timeout, "recovery")
+        self.evidence["recovery"] = {
+            "recovered": recovered,
+            "final": _final_view(case, adapter, api),
+        }
+        if before_lift <= after_proof:
+            return None, "not_exercised"
+        checks = {"write_attempted": True, "failure_surfaced": surfaced}
+        if case.required:
+            checks["no_false_ready"] = not observed.false_ready
+        checks["recovered"] = recovered
+        if not recovered or observed.false_ready:
+            return checks, "strong_finding"
+        if not surfaced:
+            return checks, "weak_finding"
+        return checks, "passed"
+
+    def observe(self, after_proof: int) -> _Observed:
+        """Poll the parent for the whole denial window."""
+        case, clock, options = self.case, self.clock, self.options
+        observed = _Observed()
+        end = clock.monotonic() + case.deny_seconds
+        first_attempt_seen: float | None = None
+        while True:
+            parent = self.adapter.parent(case, self.api)
+            ready = self.adapter.parent_ready(case, parent)
+            attempts = self.count() - after_proof
+            if parent is not None and (uid := _uid(parent)) is not None:
+                observed.parent_uids[uid] = parent["metadata"].get("namespace")
+            if parent is not None and MARKER in json.dumps(parent.get("status")):
+                observed.status_marker = True
+            if attempts > 0 and first_attempt_seen is None:
+                first_attempt_seen = clock.monotonic()
+            # Allow the operator stable_seconds to write the failed status;
+            # until then the parent may still show the status it had.
+            if (
+                case.required
+                and ready
+                and first_attempt_seen is not None
+                and clock.monotonic() - first_attempt_seen >= options.stable_seconds
+            ):
+                observed.false_ready = True
+            conditions = condition_summary(parent)
+            if conditions is None:
+                self.sample("denied", ready=ready, attempts=attempts)
+            else:
+                self.sample(
+                    "denied", ready=ready, attempts=attempts, conditions=conditions
+                )
+            if clock.monotonic() >= end:
+                return observed
+            clock.sleep(min(options.poll_seconds, end - clock.monotonic()))
+
+    def surfaced(self, observed: _Observed, since: datetime) -> bool:
+        """Record where the denial showed up: events, operator log or status."""
+        events = [
+            event
+            for uid, namespace in observed.parent_uids.items()
+            for event in self.api.events(uid, namespace)
+            if MARKER in str(event.get("message", ""))
+        ]
+        log_lines = [
+            line
+            for line in self.api.operator_log(self.adapter.operator, since)
+            if MARKER in line
+        ]
+        self.evidence["surfaced"] = {
+            "events": events,
+            "logLines": log_lines[:50],
+            "logLineCount": len(log_lines),
+            "status": observed.status_marker,
+        }
+        return bool(events or log_lines or observed.status_marker)
+
+
 def run_case(
     case: DenialCase,
     adapter: DenialAdapter,
@@ -341,10 +575,7 @@ def run_case(
     clock: Clock | None = None,
 ) -> int:
     options = options or RunOptions()
-    clock = clock or SystemClock()
     directory = output.parent
-    samples_path = directory / "write-denial-samples.jsonl"
-    samples_path.write_text("")
     evidence: dict[str, Any] = {
         "schema_version": 1,
         "caseId": case.case_id,
@@ -355,198 +586,25 @@ def run_case(
         "status": "error",
         "verdict": "harness_error",
     }
-    started = clock.monotonic()
-
-    def elapsed() -> float:
-        return round(clock.monotonic() - started, 3)
-
-    def sample(phase: str, **values: Any) -> None:
-        with samples_path.open("a", encoding="utf-8") as stream:
-            stream.write(
-                json.dumps({"phase": phase, "t": elapsed(), **values}, sort_keys=True)
-                + "\n"
-            )
-
-    def wait(predicate: Callable[[], bool], timeout: float, phase: str) -> bool:
-        end = clock.monotonic() + timeout
-        while True:
-            ok = predicate()
-            sample(phase, ok=ok)
-            if ok:
-                return True
-            if clock.monotonic() >= end:
-                return False
-            clock.sleep(min(options.poll_seconds, max(0, end - clock.monotonic())))
-
-    def stable(predicate: Callable[[], bool], timeout: float, phase: str) -> bool:
-        end = clock.monotonic() + timeout
-        since: float | None = None
-        while True:
-            ok = predicate()
-            now = clock.monotonic()
-            sample(phase, ok=ok)
-            if not ok:
-                since = None
-            elif since is None:
-                since = now
-            if since is not None and now - since >= options.stable_seconds:
-                evidence.setdefault("timings", {})[phase + "Seconds"] = round(
-                    since - (end - timeout), 3
-                )
-                return True
-            if now >= end:
-                return False
-            clock.sleep(options.poll_seconds)
-
-    def count() -> int:
-        return denial_count(api.metrics(), case.policy_name)
-
+    run = _CaseRun(
+        case, adapter, api, directory, options, clock or SystemClock(), evidence
+    )
     policy_created = False
     checks: dict[str, bool] | None = None
     verdict: Verdict = "harness_error"
     try:
-        adapter.prepare(case, api)
-        if case.kind != "create-at-start":
-            adapter.create_parent(case, api)
-            if not wait(
-                lambda: adapter.baseline_ready(case, api),
-                options.ready_timeout,
-                "baseline",
-            ):
-                raise WorkloadError("baseline did not become ready")
-
+        run.baseline()
         if control:
-            if case.kind == "create-at-start":
-                adapter.create_parent(case, api)
-            else:
-                adapter.trigger(case, api)
-            recovered = stable(
-                lambda: adapter.healthy(case, api),
-                options.ready_timeout,
-                "recovery",
-            )
-            checks = {"recovered": recovered}
-            verdict = "passed" if recovered else "control_failed"
+            checks, verdict = run.control()
         else:
             policy, binding = policy_manifests(case, adapter.operator_username, "Deny")
             api.apply(policy)
             policy_created = True
             api.apply(binding)
-            proofs: dict[str, Any] = {}
-            evidence["proofs"] = proofs
-            proof: list[ProbeResult] = []
-
-            def denial_proven() -> bool:
-                result = api.probe(case, as_user=adapter.operator_username)
-                proof[:] = [result]
-                return denied(result.output, case)
-
-            if not wait(denial_proven, options.proof_timeout, "proof"):
-                proofs["denied"] = vars(proof[0])
-                raise WorkloadError("denial not effective within proof timeout")
-            proofs["denied"] = vars(proof[0])
-            allowed = api.probe(case, as_user=None)
-            proofs["harnessAllowed"] = vars(allowed)
-            if allowed.returncode != 0:
-                raise WorkloadError("denial also blocks the harness user")
-            after_proof = count()
-            since = clock.wall()
-            evidence["deniedAt"] = since.isoformat()
-            if case.kind == "create-at-start":
-                adapter.create_parent(case, api)
-            else:
-                adapter.trigger(case, api)
-
-            end = clock.monotonic() + case.deny_seconds
-            false_ready = False
-            first_attempt_seen: float | None = None
-            status_marker = False
-            parent_uids: dict[str, str | None] = {}
-            while True:
-                parent = adapter.parent(case, api)
-                ready = adapter.parent_ready(case, parent)
-                attempts = count() - after_proof
-                if parent is not None and (uid := _uid(parent)) is not None:
-                    parent_uids[uid] = parent["metadata"].get("namespace")
-                if parent is not None and MARKER in json.dumps(parent.get("status")):
-                    status_marker = True
-                if attempts > 0 and first_attempt_seen is None:
-                    first_attempt_seen = clock.monotonic()
-                # Allow the operator stable_seconds to write the failed status;
-                # until then the parent may still show the status it had.
-                if (
-                    case.required
-                    and ready
-                    and first_attempt_seen is not None
-                    and clock.monotonic() - first_attempt_seen >= options.stable_seconds
-                ):
-                    false_ready = True
-                conditions = condition_summary(parent)
-                if conditions is None:
-                    sample("denied", ready=ready, attempts=attempts)
-                else:
-                    sample(
-                        "denied", ready=ready, attempts=attempts, conditions=conditions
-                    )
-                if clock.monotonic() >= end:
-                    break
-                clock.sleep(min(options.poll_seconds, end - clock.monotonic()))
-            before_lift = count()
-            evidence["denials"] = {"afterProof": after_proof, "beforeLift": before_lift}
-            events = [
-                event
-                for uid, namespace in parent_uids.items()
-                for event in api.events(uid, namespace)
-                if MARKER in str(event.get("message", ""))
-            ]
-            log_lines = [
-                line
-                for line in api.operator_log(adapter.operator, since)
-                if MARKER in line
-            ]
-            evidence["surfaced"] = {
-                "events": events,
-                "logLines": log_lines[:50],
-                "logLineCount": len(log_lines),
-                "status": status_marker,
-            }
-
-            _, lift = policy_manifests(case, adapter.operator_username, "Audit")
-            api.apply(lift)
-
-            def lift_proven() -> bool:
-                result = api.probe(case, as_user=adapter.operator_username)
-                proof[:] = [result]
-                return _lifted(result)
-
-            if not wait(lift_proven, options.proof_timeout, "lift"):
-                proofs["lifted"] = vars(proof[0])
-                raise WorkloadError("denial lift not confirmed within proof timeout")
-            proofs["lifted"] = vars(proof[0])
-
-            recovered = stable(
-                lambda: adapter.healthy(case, api), options.recovery_timeout, "recovery"
-            )
-            evidence["recovery"] = {
-                "recovered": recovered,
-                "final": _final_view(case, adapter, api),
-            }
-            if before_lift <= after_proof:
-                verdict = "not_exercised"
-            else:
-                surfaced = bool(events or log_lines or status_marker)
-                checks = {"write_attempted": True, "failure_surfaced": surfaced}
-                if case.required:
-                    checks["no_false_ready"] = not false_ready
-                checks["recovered"] = recovered
-                if not recovered or false_ready:
-                    verdict = "strong_finding"
-                elif not surfaced:
-                    verdict = "weak_finding"
-                else:
-                    verdict = "passed"
+            checks, verdict = run.denied()
         evidence["status"] = "completed"
-    except Exception as error:
+    # Any failure is a harness error for this case and is recorded as such.
+    except Exception as error:  # noqa: BLE001
         evidence["error"] = f"{type(error).__name__}: {error}"
         checks = None
         verdict = "harness_error"
@@ -555,7 +613,7 @@ def run_case(
             try:
                 api.delete("validatingadmissionpolicybinding", case.policy_name)
                 api.delete("validatingadmissionpolicy", case.policy_name)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # recorded as a harness error
                 evidence["status"] = "error"
                 evidence["error"] = (
                     evidence.get("error", "") + f" cleanup failed: {error}"
@@ -565,29 +623,35 @@ def run_case(
 
     evidence["verdict"] = verdict
     evidence["checks"] = checks
-    evidence["elapsedSeconds"] = elapsed()
-    (directory / "write-denial.json").write_text(
-        json.dumps(evidence, indent=2, sort_keys=True, default=str) + "\n"
-    )
-    if checks is not None:
-        (directory / "semantic-outcome.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "checks": [
-                        {"name": name, "passed": passed}
-                        for name, passed in checks.items()
-                    ],
-                },
-                indent=2,
-            )
-            + "\n"
-        )
+    evidence["elapsedSeconds"] = run.elapsed()
+    _write_outcome(directory, evidence, checks)
     if evidence["status"] == "completed":
         output.write_text(FINISH)
         return 0
     output.write_text(evidence.get("error", "harness error") + "\n")
     return 1
+
+
+def _write_outcome(
+    directory: Path, evidence: dict[str, Any], checks: dict[str, bool] | None
+) -> None:
+    (directory / "write-denial.json").write_text(
+        json.dumps(evidence, indent=2, sort_keys=True, default=str) + "\n"
+    )
+    if checks is None:
+        return
+    (directory / "semantic-outcome.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "checks": [
+                    {"name": name, "passed": passed} for name, passed in checks.items()
+                ],
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 # Objects the catalog never lists: they are records, not operator state.
@@ -638,7 +702,7 @@ def run_catalog(
             uncovered=sum(1 for entry in entries if not entry["coveredBy"]),
             status="completed",
         )
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # recorded as the catalog outcome
         evidence.update(status="error", error=f"{type(error).__name__}: {error}")
     (output.parent / "write-catalog.json").write_text(
         json.dumps(evidence, indent=2, sort_keys=True) + "\n"

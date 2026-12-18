@@ -1,11 +1,14 @@
-import datetime
 import json
+import logging
+import sys
 import time
-import traceback
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Protocol, Self
 
 import kubernetes
+from kubernetes.client.exceptions import ApiException
+from urllib3.exceptions import HTTPError
 
 from sieve_tool.config import get_common_config
 from sieve_tool.constants import (
@@ -36,18 +39,33 @@ from sieve_tool.process import (
 )
 
 common_config = get_common_config()
+log = logging.getLogger(__name__)
+
+# A failed poll is retried until the wait's own timeout: API errors, transport
+# errors and a single request running past its deadline.
+POLL_ERRORS = (ApiException, HTTPError, OSError, ProcessTimeout)
+
+type Outcome = tuple[int, str]
 
 
-def bounded_wait(function):
+class Step(Protocol):
+    def run(self) -> Outcome: ...
 
-    def call(self):
+
+class Timed(Protocol):
+    timeout: float
+
+
+def bounded_wait[T: Timed](function: Callable[[T], Outcome]) -> Callable[[T], Outcome]:
+
+    def call(self: T) -> Outcome:
         with deadline(self.timeout):
             return function(self)
 
     return call
 
 
-def get_pod(resource_name, namespace):
+def get_pod(resource_name: str, namespace: str) -> Any:
     load_config()
     core_v1 = kubernetes_api(kubernetes.client.CoreV1Api)
     pods = core_v1.list_namespaced_pod(
@@ -66,20 +84,20 @@ def get_pod(resource_name, namespace):
     return target_pod
 
 
-def get_pods(resource_name_prefix, namespace):
+def get_pods(resource_name_prefix: str, namespace: str) -> list[Any]:
     load_config()
     core_v1 = kubernetes_api(kubernetes.client.CoreV1Api)
     pods = core_v1.list_namespaced_pod(
         namespace=namespace, watch=False, _request_timeout=request_timeout()
     ).items
-    target_pods = []
+    target_pods: list[Any] = []
     for pod in pods:
         if pod.metadata.name.startswith(resource_name_prefix):
             target_pods.append(pod)
     return target_pods
 
 
-def get_sts(resource_name, namespace):
+def get_sts(resource_name: str, namespace: str) -> Any:
     load_config()
     apps_v1 = kubernetes_api(kubernetes.client.AppsV1Api)
     statefulsets = apps_v1.list_namespaced_stateful_set(
@@ -92,7 +110,7 @@ def get_sts(resource_name, namespace):
     return target_sts
 
 
-def get_pvc(resource_name, namespace):
+def get_pvc(resource_name: str, namespace: str) -> Any:
     load_config()
     core_v1 = kubernetes_api(kubernetes.client.CoreV1Api)
     pvcs = core_v1.list_namespaced_persistent_volume_claim(
@@ -111,7 +129,7 @@ def get_pvc(resource_name, namespace):
     return target_pvc
 
 
-def get_secret(resource_name, namespace):
+def get_secret(resource_name: str, namespace: str) -> Any:
     load_config()
     core_v1 = kubernetes_api(kubernetes.client.CoreV1Api)
     secrets = core_v1.list_namespaced_secret(
@@ -123,7 +141,7 @@ def get_secret(resource_name, namespace):
     return None
 
 
-def get_service(resource_name, namespace):
+def get_service(resource_name: str, namespace: str) -> Any:
     load_config()
     core_v1 = kubernetes_api(kubernetes.client.CoreV1Api)
     services = core_v1.list_namespaced_service(
@@ -135,7 +153,9 @@ def get_service(resource_name, namespace):
     return None
 
 
-def get_custom_resource(custom_resource_type, resource_name, namespace):
+def get_custom_resource(
+    custom_resource_type: str, resource_name: str, namespace: str
+) -> Any:
     try:
         result = run_process(
             [
@@ -160,12 +180,12 @@ def get_custom_resource(custom_resource_type, resource_name, namespace):
 
 
 class TestCmd:
-    def __init__(self, cmd, timeout):
+    def __init__(self, cmd: Sequence[str], timeout: float) -> None:
         validate_timeouts({"command": timeout})
         self.cmd = cmd
         self.timeout = timeout
 
-    def run(self) -> Tuple[int, str]:
+    def run(self) -> tuple[int, str]:
         try:
             result = run_process(
                 self.cmd,
@@ -182,29 +202,35 @@ class TestCmd:
 
 
 class TestWait:
-    def __init__(self, time_out):
+    def __init__(self, time_out: float) -> None:
         self.timeout = time_out
 
-    def run(self) -> Tuple[int, str]:
-        print("wait for %s seconds" % str(self.timeout))
+    def run(self) -> tuple[int, str]:
+        log.info(f"wait for {self.timeout} seconds")
         time.sleep(self.timeout)
         return (0, NO_ERROR_MESSAGE)
 
 
 class TestWaitForStatus:
-    def __init__(self, resource_type, resource_name, status, timeout, namespace):
+    def __init__(
+        self,
+        resource_type: str,
+        resource_name: str,
+        status: str,
+        timeout: float,
+        namespace: str,
+    ) -> None:
         self.resource_type = resource_type
         self.resource_name = resource_name
         self.status = status
         self.namespace = namespace
         self.timeout = timeout
 
-    def check_pod(self):
+    def check_pod(self) -> bool:
         try:
             pod = get_pod(self.resource_name, self.namespace)
-        except Exception as err:
-            print("error occurs during check pod", err)
-            print(traceback.format_exc())
+        except POLL_ERRORS:
+            log.warning("check pod failed; polling again", exc_info=True)
             return False
         if self.status == TERMINATED:
             if pod is None:
@@ -221,12 +247,11 @@ class TestWaitForStatus:
             raise AssertionError("status not supported yet")
         return False
 
-    def check_pvc(self):
+    def check_pvc(self) -> bool:
         try:
             pvc = get_pvc(self.resource_name, self.namespace)
-        except Exception as err:
-            print("error occurs during check pvc", err)
-            print(traceback.format_exc())
+        except POLL_ERRORS:
+            log.warning("check pvc failed; polling again", exc_info=True)
             return False
         if self.status == TERMINATED:
             if pvc is None:
@@ -239,20 +264,19 @@ class TestWaitForStatus:
         return False
 
     @bounded_wait
-    def run(self) -> Tuple[int, str]:
+    def run(self) -> tuple[int, str]:
         s = time.monotonic()
-        print(
-            "wait until %s %s becomes %s..."
-            % (self.resource_type, self.resource_name, self.status)
+        log.info(
+            f"wait until {self.resource_type} {self.resource_name} becomes {self.status}..."
         )
         while True:
             duration = time.monotonic() - s
             if duration > self.timeout:
                 error_message = (
-                    "Conditional wait timeout: %s does not become %s within %d seconds"
-                    % (self.resource_name, self.status, self.timeout)
+                    f"Conditional wait timeout: {self.resource_name} does not become {self.status}"
+                    f" within {int(self.timeout)} seconds"
                 )
-                print(error_message)
+                log.info(error_message)
                 return (1, error_message)
             if self.resource_type == POD:
                 if self.check_pod():
@@ -264,24 +288,30 @@ class TestWaitForStatus:
                 raise AssertionError("type not supported yet")
             time.sleep(5)
         time.sleep(5)
-        print("wait takes %f seconds" % (time.monotonic() - s))
+        log.info(f"wait takes {time.monotonic() - s:f} seconds")
         return (0, NO_ERROR_MESSAGE)
 
 
 class TestWaitForNumber:
-    def __init__(self, resource_type, resource_name_prefix, number, timeout, namespace):
+    def __init__(
+        self,
+        resource_type: str,
+        resource_name_prefix: str,
+        number: int,
+        timeout: float,
+        namespace: str,
+    ) -> None:
         self.resource_type = resource_type
         self.resource_name_prefix = resource_name_prefix
         self.number = number
         self.namespace = namespace
         self.timeout = timeout
 
-    def check_pod(self):
+    def check_pod(self) -> bool:
         try:
             pods = get_pods(self.resource_name_prefix, self.namespace)
-        except Exception as err:
-            print("error occurs during check pod", err)
-            print(traceback.format_exc())
+        except POLL_ERRORS:
+            log.warning("check pod failed; polling again", exc_info=True)
             return False
         running_pods = []
         for pod in pods:
@@ -290,20 +320,19 @@ class TestWaitForNumber:
         return len(running_pods) == self.number
 
     @bounded_wait
-    def run(self) -> Tuple[int, str]:
+    def run(self) -> tuple[int, str]:
         s = time.monotonic()
-        print(
-            "wait until the number of running %s %s becomes %s..."
-            % (self.resource_type, self.resource_name_prefix, self.number)
+        log.info(
+            f"wait until the number of running {self.resource_type} {self.resource_name_prefix} becomes {self.number}..."
         )
         while True:
             duration = time.monotonic() - s
             if duration > self.timeout:
                 error_message = (
-                    "Conditional wait timeout: %s does not become %s within %d seconds"
-                    % (self.resource_name_prefix, self.number, self.timeout)
+                    f"Conditional wait timeout: {self.resource_name_prefix} does not become {self.number}"
+                    f" within {int(self.timeout)} seconds"
                 )
-                print(error_message)
+                log.info(error_message)
                 return (1, error_message)
             if self.resource_type == POD:
                 if self.check_pod():
@@ -312,19 +341,26 @@ class TestWaitForNumber:
                 raise AssertionError("type not supported yet")
             time.sleep(5)
         time.sleep(5)
-        print("wait takes %f seconds" % (time.monotonic() - s))
+        log.info(f"wait takes {time.monotonic() - s:f} seconds")
         return (0, NO_ERROR_MESSAGE)
 
 
 class TestWaitForStorage:
-    def __init__(self, resource_type, resource_name, storage_size, timeout, namespace):
+    def __init__(
+        self,
+        resource_type: str,
+        resource_name: str,
+        storage_size: str,
+        timeout: float,
+        namespace: str,
+    ) -> None:
         self.resource_type = resource_type
         self.resource_name = resource_name
         self.storage_size = storage_size
         self.namespace = namespace
         self.timeout = timeout
 
-    def check_sts(self):
+    def check_sts(self) -> bool:
         sts = get_sts(self.resource_name, self.namespace)
         if sts is None:
             return False
@@ -337,20 +373,19 @@ class TestWaitForStorage:
         return False
 
     @bounded_wait
-    def run(self) -> Tuple[int, str]:
+    def run(self) -> tuple[int, str]:
         s = time.monotonic()
-        print(
-            "wait until %s %s has storage size %s..."
-            % (self.resource_type, self.resource_name, self.storage_size)
+        log.info(
+            f"wait until {self.resource_type} {self.resource_name} has storage size {self.storage_size}..."
         )
         while True:
             duration = time.monotonic() - s
             if duration > self.timeout:
                 error_message = (
-                    "Conditional wait timeout: %s does not have storage size %s within %d seconds"
-                    % (self.resource_name, self.storage_size, self.timeout)
+                    f"Conditional wait timeout: {self.resource_name} does not have storage size {self.storage_size}"
+                    f" within {int(self.timeout)} seconds"
                 )
-                print(error_message)
+                log.info(error_message)
                 return (1, error_message)
             if self.resource_type == STS:
                 if self.check_sts():
@@ -359,24 +394,30 @@ class TestWaitForStorage:
                 raise AssertionError("type not supported yet")
             time.sleep(5)
         time.sleep(5)
-        print("wait takes %f seconds" % (time.monotonic() - s))
+        log.info(f"wait takes {time.monotonic() - s:f} seconds")
         return (0, NO_ERROR_MESSAGE)
 
 
 class TestWaitForExistence:
-    def __init__(self, resource_type, resource_name, exist: bool, timeout, namespace):
+    def __init__(
+        self,
+        resource_type: str,
+        resource_name: str,
+        exist: bool,
+        timeout: float,
+        namespace: str,
+    ) -> None:
         self.resource_type = resource_type
         self.resource_name = resource_name
         self.exist = exist
         self.namespace = namespace
         self.timeout = timeout
 
-    def check_secret(self):
+    def check_secret(self) -> bool:
         try:
             secret = get_secret(self.resource_name, self.namespace)
-        except Exception as err:
-            print("error occurs during check pvc", err)
-            print(traceback.format_exc())
+        except POLL_ERRORS:
+            log.warning("check pvc failed; polling again", exc_info=True)
             return False
         if self.exist == EXIST:
             if secret is not None:
@@ -385,12 +426,11 @@ class TestWaitForExistence:
             return True
         return False
 
-    def check_service(self):
+    def check_service(self) -> bool:
         try:
             service = get_service(self.resource_name, self.namespace)
-        except Exception as err:
-            print("error occurs during check pvc", err)
-            print(traceback.format_exc())
+        except POLL_ERRORS:
+            log.warning("check pvc failed; polling again", exc_info=True)
             return False
         if self.exist == EXIST:
             if service is not None:
@@ -400,11 +440,10 @@ class TestWaitForExistence:
         return False
 
     @bounded_wait
-    def run(self) -> Tuple[int, str]:
+    def run(self) -> tuple[int, str]:
         s = time.monotonic()
-        print(
-            "wait until %s %s %s..."
-            % (
+        log.info(
+            "wait until {} {} {}...".format(
                 self.resource_type,
                 self.resource_name,
                 "created" if self.exist else "deleted",
@@ -414,14 +453,10 @@ class TestWaitForExistence:
             duration = time.monotonic() - s
             if duration > self.timeout:
                 error_message = (
-                    "Conditional wait timeout: %s does not become %s within %d seconds"
-                    % (
-                        self.resource_name,
-                        "created" if self.exist else "deleted",
-                        self.timeout,
-                    )
+                    f"Conditional wait timeout: {self.resource_name} does not become {('created' if self.exist else 'deleted')}"
+                    f" within {int(self.timeout)} seconds"
                 )
-                print(error_message)
+                log.info(error_message)
                 return (1, error_message)
             if self.resource_type == SECRET:
                 if self.check_secret():
@@ -433,21 +468,26 @@ class TestWaitForExistence:
                 raise AssertionError("type not supported yet")
             time.sleep(5)
         time.sleep(5)
-        print("wait takes %f seconds" % (time.monotonic() - s))
+        log.info(f"wait takes {time.monotonic() - s:f} seconds")
         return (0, NO_ERROR_MESSAGE)
 
 
 class TestWaitForCRConditions:
     def __init__(
-        self, custom_resource_type, resource_name, conditions, timeout, namespace
-    ):
+        self,
+        custom_resource_type: str,
+        resource_name: str,
+        conditions: Sequence[Sequence[Any]],
+        timeout: float,
+        namespace: str,
+    ) -> None:
         self.custom_resource_type = custom_resource_type
         self.resource_name = resource_name
         self.conditions = conditions
         self.namespace = namespace
         self.timeout = timeout
 
-    def check_cr_conditions(self, custom_resource):
+    def check_cr_conditions(self, custom_resource: Any) -> bool:
         for condition in self.conditions:
             key_path = condition[0]
             desired_value = condition[1]
@@ -457,25 +497,24 @@ class TestWaitForCRConditions:
                 if not token in inner_resource:
                     return False
                 inner_resource = inner_resource[token]
-            if not inner_resource == desired_value:
+            if inner_resource != desired_value:
                 return False
         return True
 
     @bounded_wait
-    def run(self) -> Tuple[int, str]:
+    def run(self) -> tuple[int, str]:
         s = time.monotonic()
-        print(
-            "wait until %s %s %s..."
-            % (self.custom_resource_type, self.resource_name, self.conditions)
+        log.info(
+            f"wait until {self.custom_resource_type} {self.resource_name} {self.conditions}..."
         )
         while True:
             duration = time.monotonic() - s
             if duration > self.timeout:
                 error_message = (
-                    "Conditional wait timeout: %s does not achieve %s within %d seconds"
-                    % (self.resource_name, self.conditions, self.timeout)
+                    f"Conditional wait timeout: {self.resource_name} does not achieve {self.conditions}"
+                    f" within {int(self.timeout)} seconds"
                 )
-                print(error_message)
+                log.info(error_message)
                 return (1, error_message)
             custom_resource = get_custom_resource(
                 self.custom_resource_type, self.resource_name, self.namespace
@@ -487,16 +526,16 @@ class TestWaitForCRConditions:
                 break
             time.sleep(5)
         time.sleep(5)
-        print("wait takes %f seconds" % (time.monotonic() - s))
+        log.info(f"wait takes {time.monotonic() - s:f} seconds")
         return (0, NO_ERROR_MESSAGE)
 
 
 class BuiltInWorkLoad:
-    def __init__(self, final_grace_period):
-        self.work_list = []
+    def __init__(self, final_grace_period: float) -> None:
+        self.work_list: list[Step] = []
         self.final_grace_period = final_grace_period
 
-    def cmd(self, cmd, *, timeout=None):
+    def cmd(self, cmd: Sequence[str], *, timeout: float | None = None) -> Self:
         test_cmd = TestCmd(
             cmd,
             timeout=common_config.workload_command_wait_timeout
@@ -508,55 +547,55 @@ class BuiltInWorkLoad:
 
     def wait_for_pod_number(
         self,
-        pod_name_prefix,
-        number,
-        timeout=common_config.workload_conditional_wait_timeout,
-        namespace=common_config.namespace,
-    ):
+        pod_name_prefix: str,
+        number: int,
+        timeout: float = common_config.workload_conditional_wait_timeout,
+        namespace: str = common_config.namespace,
+    ) -> Self:
         test_wait = TestWaitForNumber(POD, pod_name_prefix, number, timeout, namespace)
         self.work_list.append(test_wait)
         return self
 
     def wait_for_pod_status(
         self,
-        pod_name,
-        status,
-        timeout=common_config.workload_conditional_wait_timeout,
-        namespace=common_config.namespace,
-    ):
+        pod_name: str,
+        status: str,
+        timeout: float = common_config.workload_conditional_wait_timeout,
+        namespace: str = common_config.namespace,
+    ) -> Self:
         test_wait = TestWaitForStatus(POD, pod_name, status, timeout, namespace)
         self.work_list.append(test_wait)
         return self
 
     def wait_for_pvc_status(
         self,
-        pvc_name,
-        status,
-        timeout=common_config.workload_conditional_wait_timeout,
-        namespace=common_config.namespace,
-    ):
+        pvc_name: str,
+        status: str,
+        timeout: float = common_config.workload_conditional_wait_timeout,
+        namespace: str = common_config.namespace,
+    ) -> Self:
         test_wait = TestWaitForStatus(PVC, pvc_name, status, timeout, namespace)
         self.work_list.append(test_wait)
         return self
 
     def wait_for_secret_existence(
         self,
-        secret_name,
+        secret_name: str,
         exist: bool,
-        timeout=common_config.workload_conditional_wait_timeout,
-        namespace=common_config.namespace,
-    ):
+        timeout: float = common_config.workload_conditional_wait_timeout,
+        namespace: str = common_config.namespace,
+    ) -> Self:
         test_wait = TestWaitForExistence(SECRET, secret_name, exist, timeout, namespace)
         self.work_list.append(test_wait)
         return self
 
     def wait_for_service_existence(
         self,
-        service_name,
+        service_name: str,
         exist: bool,
-        timeout=common_config.workload_conditional_wait_timeout,
-        namespace=common_config.namespace,
-    ):
+        timeout: float = common_config.workload_conditional_wait_timeout,
+        namespace: str = common_config.namespace,
+    ) -> Self:
         test_wait = TestWaitForExistence(
             SERVICE, service_name, exist, timeout, namespace
         )
@@ -565,56 +604,58 @@ class BuiltInWorkLoad:
 
     def wait_for_sts_storage_size(
         self,
-        sts_name,
-        storage_size,
-        timeout=common_config.workload_conditional_wait_timeout,
-        namespace=common_config.namespace,
-    ):
+        sts_name: str,
+        storage_size: str,
+        timeout: float = common_config.workload_conditional_wait_timeout,
+        namespace: str = common_config.namespace,
+    ) -> Self:
         test_wait = TestWaitForStorage(STS, sts_name, storage_size, timeout, namespace)
         self.work_list.append(test_wait)
         return self
 
     def wait_for_cr_condition(
         self,
-        custom_resource_type,
-        resource_name,
-        conditions,
-        timeout=common_config.workload_conditional_wait_timeout,
-        namespace=common_config.namespace,
-    ):
+        custom_resource_type: str,
+        resource_name: str,
+        conditions: Sequence[Sequence[Any]],
+        timeout: float = common_config.workload_conditional_wait_timeout,
+        namespace: str = common_config.namespace,
+    ) -> Self:
         test_wait = TestWaitForCRConditions(
             custom_resource_type, resource_name, conditions, timeout, namespace
         )
         self.work_list.append(test_wait)
         return self
 
-    def wait(self, time):
-        test_wait = TestWait(time)
+    def wait(self, seconds: float) -> Self:
+        test_wait = TestWait(seconds)
         self.work_list.append(test_wait)
         return self
 
-    def run(self, output_file):
-        with execution(
-            common_config.process_timeouts, Path(output_file).parent / "commands"
+    def run(self, output_file: str) -> None:
+        # This is the entry point of each legacy workload script, whose stdout
+        # becomes the workload log.
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(message)s", stream=sys.stdout
+        )
+        with (
+            execution(
+                common_config.process_timeouts, Path(output_file).parent / "commands"
+            ),
+            open(output_file, "w") as f,
         ):
-            with open(output_file, "w") as f:
-                for work in self.work_list:
-                    return_code, error_message = work.run()
-                    print(datetime.datetime.now())
-                    if return_code != 0:
-                        print(error_message)
-                        f.write(error_message + "\n")
-                        if return_code == 2:
-                            return
-                print()
-                print(
-                    "wait for final grace period %s seconds"
-                    % str(self.final_grace_period)
-                )
-                time.sleep(self.final_grace_period)
-                f.write("FINISH-SIEVE-TEST\n")
+            for work in self.work_list:
+                return_code, error_message = work.run()
+                if return_code != 0:
+                    log.info(error_message)
+                    f.write(error_message + "\n")
+                    if return_code == 2:
+                        return
+            log.info(f"wait for final grace period {self.final_grace_period} seconds")
+            time.sleep(self.final_grace_period)
+            f.write("FINISH-SIEVE-TEST\n")
 
 
-def new_built_in_workload(final_grace_period=50):
+def new_built_in_workload(final_grace_period: float = 50) -> BuiltInWorkLoad:
     workload = BuiltInWorkLoad(final_grace_period)
     return workload

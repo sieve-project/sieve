@@ -49,7 +49,21 @@ target-version = "py314"
 extend-exclude = [".cache"]
 
 [tool.ruff.lint]
-select = ["E9", "F", "B", "I"]
+select = ["E9", "F", "B", "I", "UP", "SIM", "BLE", "T20", "PLR0915"]
+
+[tool.ruff.lint.pylint]
+max-statements = 80
+
+[tool.ruff.lint.per-file-ignores]
+# Workload scripts report on stdout and stderr, and each scenario keeps its
+# steps and the helpers that close over its evidence in one function.
+"controllers/**" = ["T20", "PLR0915"]
+# Printing results is these modules' job; the rest of the package logs.
+"src/sieve_tool/{cli,console}.py" = ["T20"]
+"src/sieve_tool/reporting/*.py" = ["T20"]
+"src/sieve_tool/workloads/write_catalog.py" = ["T20"]
+# A nested with keeps the expected failure next to the call under test.
+"tests/**" = ["SIM117"]
 
 [tool.ruff.lint.isort]
 known-local-folder = ["support", "write_denial_fakes"]
@@ -58,33 +72,7 @@ known-local-folder = ["support", "write_denial_fakes"]
 "controllers/cloudnative-pg/workloads/rolling_client.py" = "py39"
 
 [tool.mypy]
-files = [
-    "src/sieve_tool/plans.py",
-    "src/sieve_tool/config.py",
-    "src/sieve_tool/paths.py",
-    "src/sieve_tool/constants.py",
-    "src/sieve_tool/console.py",
-    "src/sieve_tool/events.py",
-    "src/sieve_tool/trace.py",
-    "src/sieve_tool/analysis",
-    "src/sieve_tool/faults",
-    "src/sieve_tool/oracle",
-    "src/sieve_tool/reporting",
-    "src/sieve_tool/devtools/revisions.py",
-    "src/sieve_tool/acceptance",
-    "src/sieve_tool/workloads/child_repair.py",
-    "src/sieve_tool/workloads/kube.py",
-    "src/sieve_tool/workloads/registry.py",
-    "src/sieve_tool/workloads/updates.py",
-    "src/sieve_tool/workloads/sequences.py",
-    "src/sieve_tool/workloads/semantic.py",
-    "src/sieve_tool/workloads/sequence_workload.py",
-    "src/sieve_tool/workloads/metadata",
-    "src/sieve_tool/workloads/overlap.py",
-    "src/sieve_tool/workloads/pruning.py",
-    "src/sieve_tool/workloads/write_denial.py",
-    "src/sieve_tool/workloads/write_catalog.py",
-]
+files = ["src/sieve_tool"]
 strict = true
 follow_imports = "silent"
 plugins = ["pydantic.mypy"]

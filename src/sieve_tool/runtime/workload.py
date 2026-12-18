@@ -1,8 +1,7 @@
-from sieve_tool.kubernetes import api as kubernetes_api
-from sieve_tool.kubernetes import load_config
-
 """Run workloads and own their log followers through success and failure."""
+
 import json
+import logging
 import math
 import os
 import sys
@@ -13,9 +12,13 @@ from pathlib import Path
 import kubernetes
 
 from sieve_tool.constants import RunMode
+from sieve_tool.context import TestContext
+from sieve_tool.kubernetes import api as kubernetes_api
+from sieve_tool.kubernetes import load_config
 from sieve_tool.paths import repository_root
 from sieve_tool.process import (
     ManagedProcess,
+    ProcessError,
     ProcessTimeout,
     cleanup_budget,
     deadline,
@@ -26,6 +29,8 @@ from sieve_tool.process import (
 )
 
 from .cluster import start_controller, stop_coordinator
+
+log = logging.getLogger(__name__)
 
 
 def wait_for_schedule(directory: Path, *, wait: bool = True) -> None:
@@ -58,7 +63,7 @@ done
             category="cluster",
             check=False,
         )
-        outcome = {
+        outcome: dict[str, object] = {
             "status": "completed"
             if result.returncode == 0
             else ("timed_out" if wait else "incomplete")
@@ -75,15 +80,15 @@ done
     )
 
 
-def collect_diagnostics(context):
+def collect_diagnostics(context: TestContext) -> None:
     if not hasattr(context, "result_dir"):
         return
     directory = Path(context.result_dir)
     if not directory.exists():
         return
-    failures = []
+    failures: list[str] = []
     with cleanup_budget(), deadline(min(60, remaining(limit("cleanup")) / 2)):
-        commands = []
+        commands: list[tuple[list[str], Path | None, str]] = []
         for i in range(context.num_apiservers):
             output = directory / f"apiserver{i + 1}.log"
             if output.exists():
@@ -103,7 +108,7 @@ def collect_diagnostics(context):
                         "docker",
                         "cp",
                         "kind-control-plane:/sieve/coordinator/sieve-server.log",
-                        directory / "sieve-server.log",
+                        str(directory / "sieve-server.log"),
                     ],
                     None,
                     "collect coordinator log",
@@ -145,27 +150,27 @@ def collect_diagnostics(context):
                 "collect controller log",
             )
         )
-        for argv, output, operation in commands:
+        for argv, destination, operation in commands:
             try:
                 result = run(
                     argv,
                     operation=operation,
                     category="request",
-                    output=output,
+                    output=destination,
                     check=False,
                 )
                 if result.returncode:
                     failures.append(
                         f"{operation}: exit {result.returncode}; logs: {result.log}"
                     )
-            except Exception as error:
+            except (ProcessError, OSError) as error:
                 failures.append(str(error))
     (directory / "diagnostics.json").write_text(
         json.dumps({"failures": failures}, indent=2) + "\n"
     )
 
 
-def run_workload(context):
+def run_workload(context: TestContext) -> None:
     start_controller(context)
     directory = Path(context.result_dir)
     load_config()
@@ -186,7 +191,7 @@ def run_workload(context):
         if context.controller_config.container_name
         else []
     )
-    outcome = {"status": "starting", "returncode": None}
+    outcome: dict[str, object] = {"status": "starting", "returncode": None}
     try:
         followers = ExitStack()
         try:
@@ -220,9 +225,13 @@ def run_workload(context):
             command = list(context.controller_config.test_command)
             if command[0] in ("python", "python3"):
                 command[0] = sys.executable
-            workload_arguments = [context.test_workload, directory / "workload.log"]
+            workload_arguments = [
+                context.test_workload,
+                str(directory / "workload.log"),
+            ]
             if (
                 context.mode == RunMode.TEST
+                and context.test_plan_content is not None
                 and context.test_plan_content.get("deliveryOverlap") is not None
             ):
                 workload_arguments.append("--delivery-overlap")
@@ -278,7 +287,8 @@ def run_workload(context):
     finally:
         if context.mode != RunMode.VANILLA:
             with cleanup_budget():
+                # Never let cleanup hide the run's own failure.
                 try:
                     stop_coordinator()
-                except Exception as error:
-                    print(f"Coordinator cleanup failed: {error}", flush=True)
+                except Exception as error:  # noqa: BLE001  # cleanup must not hide the run's failure
+                    log.warning(f"Coordinator cleanup failed: {error}")

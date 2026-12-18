@@ -43,15 +43,14 @@ def generate_state(events: Iterable[APIEvent]) -> State:
 def generate_state_mask_helper(
     mask_list: list[list[str]], obj: object, path: list[str]
 ) -> None:
-    if type(obj) is str:
-        if obj == SIEVE_LEARN_VALUE_MASK:
-            already_in = False
-            for mask in mask_list:
-                if mask == path:
-                    already_in = True
-            if not already_in:
-                mask_list.append(path)
-            return
+    if type(obj) is str and obj == SIEVE_LEARN_VALUE_MASK:
+        already_in = False
+        for mask in mask_list:
+            if mask == path:
+                already_in = True
+        if not already_in:
+            mask_list.append(path)
+        return
     if type(obj) is list:
         for i in range(len(obj)):
             val = obj[i]
@@ -139,11 +138,11 @@ def resource_key_should_be_masked(
         for test_workload in state_mask:
             if test_workload == policy.workload or test_workload == "*":
                 for masked_resource_key in state_mask[test_workload]:
-                    if masked_resource_key == resource_key or PurePath(
+                    matches = masked_resource_key == resource_key or PurePath(
                         "/" + resource_key
-                    ).match("/" + masked_resource_key):
-                        if len(state_mask[test_workload][masked_resource_key]) == 0:
-                            return True
+                    ).match("/" + masked_resource_key)
+                    if matches and not state_mask[test_workload][masked_resource_key]:
+                        return True
     return False
 
 
@@ -155,9 +154,11 @@ def resource_type_should_be_masked_by_controller_config(
     for test_workload in state_mask:
         if test_workload == policy.workload or test_workload == "*":
             for masked_resource_key in state_mask[test_workload]:
-                if masked_resource_key == "{}/*/*".format(resource_type):
-                    if len(state_mask[test_workload][masked_resource_key]) == 0:
-                        return True
+                if (
+                    masked_resource_key == f"{resource_type}/*/*"
+                    and not state_mask[test_workload][masked_resource_key]
+                ):
+                    return True
     return False
 
 
@@ -198,12 +199,22 @@ def compare_states(
     current_family: Collection[str],
 ) -> list[str]:
     controller_family = set(reference_family) | set(current_family)
+    existence = _object_existence_messages(
+        reference_state, testing_state, policy, controller_family
+    )
+    field_diffs, field_existence = _field_messages(
+        reference_state, testing_state, policy, controller_family
+    )
+    return sorted(existence) + sorted(field_diffs) + sorted(field_existence)
 
+
+def _object_existence_messages(
+    reference_state: State,
+    testing_state: State,
+    policy: ComparisonPolicy,
+    controller_family: set[str],
+) -> list[str]:
     messages = []
-    resource_existence_messages = []
-    fields_diff_messages = []
-    fields_existence_messages = []
-
     testing_resource_to_object_map: dict[str, list[str]] = {}
     reference_resource_to_object_map: dict[str, list[str]] = {}
     resource_type_with_random_names = set()
@@ -245,7 +256,7 @@ def compare_states(
             continue
         resource_type, namespace, name = parse_key(resource_key)
         if resource_type not in resource_type_with_random_names:
-            resource_existence_messages.append(
+            messages.append(
                 generate_alarm(
                     "End state inconsistency - more objects than reference:",
                     "{} {}".format(
@@ -261,7 +272,7 @@ def compare_states(
             continue
         resource_type, namespace, name = parse_key(resource_key)
         if resource_type not in resource_type_with_random_names:
-            resource_existence_messages.append(
+            messages.append(
                 generate_alarm(
                     "End state inconsistency - fewer objects than reference:",
                     "{} {}".format(
@@ -285,7 +296,7 @@ def compare_states(
             reference_list = reference_resource_to_object_map[resource_type]
             testing_list.sort()
             reference_list.sort()
-            resource_existence_messages.append(
+            messages.append(
                 generate_alarm(
                     "End state inconsistency - more objects than reference:"
                     if delta > 0
@@ -303,7 +314,18 @@ def compare_states(
                     ),
                 )
             )
+    return messages
 
+
+def _field_messages(
+    reference_state: State,
+    testing_state: State,
+    policy: ComparisonPolicy,
+    controller_family: set[str],
+) -> tuple[list[str], list[str]]:
+    """Return messages for changed field values and for added or removed fields."""
+    fields_diff_messages = []
+    fields_existence_messages = []
     tdiff = DeepDiff(
         reference_state,
         testing_state,
@@ -339,13 +361,12 @@ def compare_states(
             if len(path) == 1:
                 continue
 
-            if delta_type in ["values_changed", "type_changes"]:
-                if (
-                    key.t1 == SIEVE_LEARN_VALUE_MASK
-                    or match_mask_regex(key.t1)
-                    or match_mask_regex(key.t2)
-                ):
-                    continue
+            if delta_type in ["values_changed", "type_changes"] and (
+                key.t1 == SIEVE_LEARN_VALUE_MASK
+                or match_mask_regex(key.t1)
+                or match_mask_regex(key.t2)
+            ):
+                continue
 
             should_be_masked = False
             # Search for boring keys
@@ -367,9 +388,9 @@ def compare_states(
             for field in map(str, path[1:]):
                 field_path_list.append(str(field))
                 if field.isdigit():
-                    field_path_for_print += "[{}]".format(field)
+                    field_path_for_print += f"[{field}]"
                 else:
-                    field_path_for_print += '["{}"]'.format(field)
+                    field_path_for_print += f'["{field}"]'
 
             if resource_key_should_be_masked(
                 policy,
@@ -429,12 +450,4 @@ def compare_states(
                 )
             else:
                 raise AssertionError(f"unsupported difference type {delta_type}")
-
-    resource_existence_messages.sort()
-    fields_diff_messages.sort()
-    fields_existence_messages.sort()
-
-    messages = (
-        resource_existence_messages + fields_diff_messages + fields_existence_messages
-    )
-    return messages
+    return fields_diff_messages, fields_existence_messages

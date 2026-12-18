@@ -3,7 +3,7 @@
 import json
 import shutil
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,6 +20,7 @@ from sieve_tool.acceptance.suite import (
     DEFAULT_SUITE,
     IMAGE_ADAPTER,
     MODES,
+    Case,
     ImageManifest,
     Selection,
     Suite,
@@ -300,143 +301,40 @@ def execute(
             _no_cluster()
             if _inspect(references) != manifest.images:
                 raise ValueError("Docker image IDs do not match the supplied manifest")
-            for original, alias in zip(
-                references, image_references(suite, runtime_registry), strict=True
-            ):
-                # Immutable IDs freeze this run even if a cache tag is moved by
-                # a concurrent build. Only these unique aliases are removed.
-                aliases.append(alias)
-                run(
-                    ["docker", "image", "tag", manifest.images[original], alias],
-                    operation="create owned acceptance image alias",
-                )
+            _alias_images(
+                manifest, references, image_references(suite, runtime_registry), aliases
+            )
             settings = output / "harness-config.json"
             save_json(settings, asdict(common))
-            cli = _cli(root, settings)
-            options = [
-                "-c",
-                suite.controller,
-                "-r",
-                runtime_registry,
-                "--oracle-root",
-                str(output / "oracles"),
-            ]
-            env = {"KUBECONFIG": str(Path(credentials) / "config"), "GOWORK": "off"}
-            cases = suite.select(selection)
-            for case in cases:
-                target = output / "plans" / case.relative_path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(
-                    suite_directory(root, fixture) / case.relative_path, target
-                )
-            _stage(
-                record,
-                output,
-                "vanilla",
-                [
-                    *cli,
-                    "vanilla",
-                    *options,
-                    "-w",
-                    suite.workload,
-                    "--output",
-                    str(output / "vanilla"),
+            harness = _Harness(
+                record=record,
+                output=output,
+                root=root,
+                cli=_cli(root, settings),
+                options=[
+                    "-c",
+                    suite.controller,
+                    "-r",
+                    runtime_registry,
+                    "--oracle-root",
+                    str(output / "oracles"),
                 ],
-                budget,
-                root,
-                env,
-                grace,
+                env={"KUBECONFIG": str(Path(credentials) / "config"), "GOWORK": "off"},
+                budget=budget,
+                grace=grace,
             )
-            verify_workload(
-                output / "vanilla" / suite.controller / suite.workload / "vanilla",
-                capture_ca=False,
-            )
-            _no_cluster()
-            _stage(
-                record,
-                output,
-                "learn",
-                [
-                    *cli,
-                    "learn",
-                    *options,
-                    "-w",
-                    suite.workload,
-                    "--output",
-                    str(output / "learn"),
-                ],
-                2 * budget,
-                root,
-                env,
-                grace,
-            )
-            for mode in ("learn", "learn_prev"):
-                verify_workload(
-                    output / "learn" / suite.controller / suite.workload / mode
-                )
-            _no_cluster()
-            for case in cases:
-                _stage(
-                    record,
-                    output,
-                    case.name,
-                    [
-                        *cli,
-                        "test",
-                        *options,
-                        "-p",
-                        str(output / "plans" / case.relative_path),
-                        "--output",
-                        str(output / "test"),
-                    ],
-                    budget,
-                    root,
-                    env,
-                    grace,
-                )
-                verify_case(output, suite, case)
-                _no_cluster()
+            _run_suite(harness, suite, suite.select(selection), fixture)
             verify_revision(root, expected)
-    except BaseException as error:
+    # Keep the first failure, even an interrupt, so alias cleanup still runs
+    # and the run record says how the run ended before it is re-raised.
+    except BaseException as error:  # noqa: BLE001
         primary = error
     finally:
         with execution(common.process_timeouts, output / "commands"):
             try:
-                reset_cleanup_budget()
-                cleanup_failure: Exception | None = None
-                with cleanup_budget():
-                    for alias in reversed(aliases):
-                        try:
-                            exists = run(
-                                [
-                                    "docker",
-                                    "image",
-                                    "ls",
-                                    "--format",
-                                    "{{.ID}}",
-                                    "--filter",
-                                    "reference=" + alias,
-                                ],
-                                operation="find owned acceptance image alias",
-                                capture_output=True,
-                                category="cleanup",
-                            )
-                            if not exists.stdout.strip():
-                                continue
-                            run(
-                                ["docker", "image", "rm", alias],
-                                operation="remove owned acceptance image alias",
-                                category="cleanup",
-                            )
-                        except Exception as error:
-                            if cleanup_failure is None:
-                                cleanup_failure = error
-                            else:
-                                cleanup_failure.add_note(str(error))
-                if cleanup_failure is not None:
-                    raise cleanup_failure
+                _remove_aliases(aliases)
                 record.aliases_removed = True
-            except BaseException as error:
+            except BaseException as error:  # noqa: BLE001  # noted on the original failure
                 if primary is None:
                     primary = error
                 else:
@@ -458,7 +356,7 @@ def execute(
             try:
                 report = verify(output, suite, require_done=False)
                 save_json(output / "verification.json", report)
-            except BaseException as error:
+            except BaseException as error:  # noqa: BLE001  # recorded in the run record
                 primary = error
                 record.status, record.error = "failed", str(error)
                 save_json(output / "run.json", record.model_dump(mode="json"))
@@ -466,3 +364,134 @@ def execute(
     if primary is not None:
         raise primary
     return report
+
+
+@dataclass(frozen=True)
+class _Harness:
+    """What every acceptance stage shares: where it writes and how it runs."""
+
+    record: RunRecord
+    output: Path
+    root: Path
+    cli: list[str]
+    options: list[str]
+    env: dict[str, str]
+    budget: float
+    grace: float
+
+    def stage(self, name: str, arguments: list[str], budget: float) -> None:
+        _stage(
+            self.record,
+            self.output,
+            name,
+            [*self.cli, *arguments],
+            budget,
+            self.root,
+            self.env,
+            self.grace,
+        )
+
+
+def _alias_images(
+    manifest: ImageManifest,
+    references: list[str],
+    runtime_references: list[str],
+    aliases: list[str],
+) -> None:
+    for original, alias in zip(references, runtime_references, strict=True):
+        # Immutable IDs freeze this run even if a cache tag is moved by
+        # a concurrent build. Only these unique aliases are removed.
+        aliases.append(alias)
+        run(
+            ["docker", "image", "tag", manifest.images[original], alias],
+            operation="create owned acceptance image alias",
+        )
+
+
+def _run_suite(
+    harness: _Harness, suite: Suite, cases: list[Case], fixture: str
+) -> None:
+    output, controller, workload = harness.output, suite.controller, suite.workload
+    for case in cases:
+        target = output / "plans" / case.relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            suite_directory(harness.root, fixture) / case.relative_path, target
+        )
+    harness.stage(
+        "vanilla",
+        [
+            "vanilla",
+            *harness.options,
+            "-w",
+            workload,
+            "--output",
+            str(output / "vanilla"),
+        ],
+        harness.budget,
+    )
+    verify_workload(
+        output / "vanilla" / controller / workload / "vanilla", capture_ca=False
+    )
+    _no_cluster()
+    harness.stage(
+        "learn",
+        ["learn", *harness.options, "-w", workload, "--output", str(output / "learn")],
+        2 * harness.budget,
+    )
+    for mode in ("learn", "learn_prev"):
+        verify_workload(output / "learn" / controller / workload / mode)
+    _no_cluster()
+    for case in cases:
+        plan = output / "plans" / case.relative_path
+        harness.stage(
+            case.name,
+            [
+                "test",
+                *harness.options,
+                "-p",
+                str(plan),
+                "--output",
+                str(output / "test"),
+            ],
+            harness.budget,
+        )
+        verify_case(output, suite, case)
+        _no_cluster()
+
+
+def _remove_aliases(aliases: list[str]) -> None:
+    """Remove every alias this run created, then raise the first failure."""
+    reset_cleanup_budget()
+    failure: Exception | None = None
+    with cleanup_budget():
+        for alias in reversed(aliases):
+            try:
+                exists = run(
+                    [
+                        "docker",
+                        "image",
+                        "ls",
+                        "--format",
+                        "{{.ID}}",
+                        "--filter",
+                        "reference=" + alias,
+                    ],
+                    operation="find owned acceptance image alias",
+                    capture_output=True,
+                    category="cleanup",
+                )
+                if not exists.stdout.strip():
+                    continue
+                run(
+                    ["docker", "image", "rm", alias],
+                    operation="remove owned acceptance image alias",
+                    category="cleanup",
+                )
+            except Exception as error:  # noqa: BLE001  # try every alias first
+                if failure is None:
+                    failure = error
+                else:
+                    failure.add_note(str(error))
+    if failure is not None:
+        raise failure

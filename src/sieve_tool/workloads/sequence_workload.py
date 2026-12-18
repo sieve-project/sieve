@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from sieve_tool.plans import write_plan
 from sieve_tool.process import deadline, execution
 from sieve_tool.workloads.child_repair import Wait
-from sieve_tool.workloads.kube import Resource, get, kubectl
+from sieve_tool.workloads.kube import Resource, get, kubectl, write_semantic_outcome
 from sieve_tool.workloads.semantic import (
     LatestStateMonitor,
     SemanticVerdict,
@@ -110,7 +110,9 @@ def patch_input(
     return response
 
 
-def run(arguments: Sequence[str], target: SequenceTarget) -> int:
+def _arguments(
+    arguments: Sequence[str], target: SequenceTarget
+) -> tuple[argparse.Namespace, list[tuple[str, ...]]]:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workload", choices=["bounded-sequences"])
     parser.add_argument("output", type=Path)
@@ -168,6 +170,11 @@ def run(arguments: Sequence[str], target: SequenceTarget) -> int:
         )
     if any(p.exists() or p.is_symlink() for p in artifacts):
         parser.error("sequence output artifacts already exist; choose a fresh output")
+    return args, catalog
+
+
+def run(arguments: Sequence[str], target: SequenceTarget) -> int:
+    args, catalog = _arguments(arguments, target)
     selected = catalog[args.sequence_index]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plan = {
@@ -194,182 +201,183 @@ def run(arguments: Sequence[str], target: SequenceTarget) -> int:
         ).items():
             write_plan(fault_plan, args.output.with_name(name))
         return 0
-    evidence: Resource = {
-        "schema_version": 1,
-        "operator": target.operator,
-        "status": "running",
-        "accepted": [],
-        "samples": [],
-    }
+    sequence = _SequenceRun(target, args)
+    with execution(log_dir=args.output.parent / "sequence-commands"):
+        try:
+            sequence.drive(selected)
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
+            status = (
+                "configuration_failed"
+                if isinstance(error, ControllerConfigurationError)
+                else "semantic_violation"
+                if isinstance(error, SemanticViolation)
+                else sequence.failure
+            )
+            sequence.evidence.update(status=status, error=str(error))
+            args.output.write_text(str(error) + "\n")
+            return 1
+        finally:
+            sequence.save()
+            write_semantic_outcome(args.output, sequence.checks(selected))
+    args.output.write_text("FINISH-SIEVE-TEST\n")
+    return 0
 
-    def save() -> None:
-        args.output.with_name("sequence-observations.json").write_text(
-            json.dumps(evidence, indent=2) + "\n"
+
+class _SequenceRun:
+    """Drive one declared sequence and keep the evidence of what was seen."""
+
+    def __init__(self, target: SequenceTarget, args: argparse.Namespace) -> None:
+        self.target = target
+        self.args = args
+        self.evidence: Resource = {
+            "schema_version": 1,
+            "operator": target.operator,
+            "status": "running",
+            "accepted": [],
+            "samples": [],
+        }
+        self.failure = "setup_failed"
+        self.stable_complete = False
+        self.accepted: Resource = {}
+
+    def save(self) -> None:
+        self.args.output.with_name("sequence-observations.json").write_text(
+            json.dumps(self.evidence, indent=2) + "\n"
         )
 
-    def wait_for(predicate: Callable[[], bool], description: str) -> None:
-        with deadline(args.repair_timeout):
-            until = time.monotonic() + args.repair_timeout
+    def wait_for(self, predicate: Callable[[], bool], description: str) -> None:
+        timeout = self.args.repair_timeout
+        with deadline(timeout):
+            until = time.monotonic() + timeout
             while time.monotonic() < until:
                 if predicate():
                     return
                 time.sleep(min(0.2, max(0, until - time.monotonic())))
         raise RuntimeError("Timed out: " + description)
 
-    failure = "setup_failed"
-    stable_complete = False
-    with execution(log_dir=args.output.parent / "sequence-commands"):
-        try:
-            accepted = target.setup(wait_for)
-            evidence["accepted"].append(
-                {
-                    "state": "a",
-                    "response": accepted,
-                    "wall_ns": time.time_ns(),
-                    "monotonic_ns": time.monotonic_ns(),
-                }
-            )
-
-            def sample(state: str) -> bool:
-                observation = target.observe()
-                verdict = LatestStateMonitor(
-                    accepted=accepted,
-                    expected_value=target.states[state].effective_value,
-                ).observe(**asdict(observation))
-                pods = json.loads(
-                    kubectl(
-                        "get", "pods", "-l", "sievetag=" + target.operator, "-o", "json"
-                    )
-                )["items"]
-                configured = True
-                flag = target.worker_argument.split("=", 1)[0]
-                for pod in pods:
-                    containers = pod["spec"]["containers"]
-                    configured = (
-                        configured
-                        and len(containers) == 1
-                        and [
-                            a
-                            for a in containers[0].get("args", [])
-                            if a == flag or a.startswith(flag + "=")
-                        ]
-                        == [target.worker_argument]
-                    )
-                live = [p for p in pods if not p["metadata"].get("deletionTimestamp")]
-                controller_uid = None
-                if len(live) == 1 and any(
-                    c.get("type") == "Ready" and c.get("status") == "True"
-                    for c in live[0].get("status", {}).get("conditions", [])
-                ):
-                    controller_uid = live[0]["metadata"].get("uid")
-                if controller_uid is None and verdict.status != "violation":
-                    verdict = SemanticVerdict("pending", ("controller_recovery",))
-                evidence["samples"].append(
-                    {
-                        "expected_state": state,
-                        "accepted_generation": accepted["metadata"]["generation"],
-                        "wall_ns": time.time_ns(),
-                        "monotonic_ns": time.monotonic_ns(),
-                        **asdict(observation),
-                        "verdict": asdict(verdict),
-                        "controller_pods": pods,
-                        "controller_configured": configured if pods else None,
-                        "controller_uid": controller_uid,
-                    }
-                )
-                save()
-                if not configured:
-                    raise ControllerConfigurationError(
-                        "controller must run exactly ten reconciliation workers"
-                    )
-                if verdict.status == "violation":
-                    raise SemanticViolation(", ".join(verdict.reasons))
-                return verdict.status == "satisfied"
-
-            wait_for(lambda: sample("a"), "initial state")
-            for index, state in enumerate(selected, 1):
-                failure = "input_failed"
-                accepted = patch_input(
-                    target, accepted, f"sequence-{index}-{state}", state
-                )
-                evidence["accepted"].append(
-                    {
-                        "state": state,
-                        "response": accepted,
-                        "wall_ns": time.time_ns(),
-                        "monotonic_ns": time.monotonic_ns(),
-                    }
-                )
-                save()
-                failure = "convergence_failed"
-                if index == 1:
-                    wait_for(partial(sample, state), "first sequence update")
-                else:
-                    sample(state)
-                if index != len(selected):
-                    time.sleep(args.update_interval)
-            stable = StabilityWindow(seconds=args.settle_seconds)
-
-            def converged() -> bool:
-                sample(selected[-1])
-                verdict = SemanticVerdict(**evidence["samples"][-1]["verdict"])
-                latest = evidence["samples"][-1]
-                return stable.observe(
-                    verdict,
-                    now_ns=latest["monotonic_ns"],
-                    epoch=latest["controller_uid"],
-                )
-
-            wait_for(converged, "stable latest state")
-            stable_complete = True
-            evidence["status"] = "passed"
-        except Exception as error:
-            status = (
-                "configuration_failed"
-                if isinstance(error, ControllerConfigurationError)
-                else "semantic_violation"
-                if isinstance(error, SemanticViolation)
-                else failure
-            )
-            evidence.update(status=status, error=str(error))
-            args.output.write_text(str(error) + "\n")
-            return 1
-        finally:
-            save()
-            observed = evidence["samples"]
-            checks = {
-                "declared_sequence_accepted": len(evidence["accepted"])
-                == len(selected) + 1,
-                "parent_identity": bool(observed)
-                and all(
-                    "parent_identity" not in s["verdict"]["reasons"] for s in observed
-                ),
-                "accepted_input": bool(observed)
-                and all(
-                    "accepted_input" not in s["verdict"]["reasons"] for s in observed
-                ),
-                "child_ownership": bool(observed)
-                and all(
-                    "child_ownership" not in s["verdict"]["reasons"] for s in observed
-                ),
-                "ready_means_latest": bool(observed)
-                and all("ready_value" not in s["verdict"]["reasons"] for s in observed),
-                "latest_state_stable": stable_complete,
-                "ten_workers_in_observed_pods": bool(observed)
-                and all(s["controller_configured"] is not False for s in observed),
+    def accept(self, state: str, response: Resource) -> None:
+        self.accepted = response
+        self.evidence["accepted"].append(
+            {
+                "state": state,
+                "response": response,
+                "wall_ns": time.time_ns(),
+                "monotonic_ns": time.monotonic_ns(),
             }
-            args.output.with_name("semantic-outcome.json").write_text(
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "checks": [
-                            {"name": c, "passed": passed}
-                            for c, passed in checks.items()
-                        ],
-                    },
-                    indent=2,
-                )
-                + "\n"
+        )
+
+    def drive(self, selected: tuple[str, ...]) -> None:
+        target, args = self.target, self.args
+        self.accept("a", target.setup(self.wait_for))
+        self.wait_for(lambda: self.sample("a"), "initial state")
+        for index, state in enumerate(selected, 1):
+            self.failure = "input_failed"
+            self.accept(
+                state,
+                patch_input(target, self.accepted, f"sequence-{index}-{state}", state),
             )
-    args.output.write_text("FINISH-SIEVE-TEST\n")
-    return 0
+            self.save()
+            self.failure = "convergence_failed"
+            if index == 1:
+                self.wait_for(partial(self.sample, state), "first sequence update")
+            else:
+                self.sample(state)
+            if index != len(selected):
+                time.sleep(args.update_interval)
+        stable = StabilityWindow(seconds=args.settle_seconds)
+
+        def converged() -> bool:
+            self.sample(selected[-1])
+            latest = self.evidence["samples"][-1]
+            return stable.observe(
+                SemanticVerdict(**latest["verdict"]),
+                now_ns=latest["monotonic_ns"],
+                epoch=latest["controller_uid"],
+            )
+
+        self.wait_for(converged, "stable latest state")
+        self.stable_complete = True
+        self.evidence["status"] = "passed"
+
+    def sample(self, state: str) -> bool:
+        target = self.target
+        observation = target.observe()
+        verdict = LatestStateMonitor(
+            accepted=self.accepted,
+            expected_value=target.states[state].effective_value,
+        ).observe(**asdict(observation))
+        pods = json.loads(
+            kubectl("get", "pods", "-l", "sievetag=" + target.operator, "-o", "json")
+        )["items"]
+        configured = workers_configured(pods, target.worker_argument)
+        controller_uid = ready_controller_uid(pods)
+        if controller_uid is None and verdict.status != "violation":
+            verdict = SemanticVerdict("pending", ("controller_recovery",))
+        self.evidence["samples"].append(
+            {
+                "expected_state": state,
+                "accepted_generation": self.accepted["metadata"]["generation"],
+                "wall_ns": time.time_ns(),
+                "monotonic_ns": time.monotonic_ns(),
+                **asdict(observation),
+                "verdict": asdict(verdict),
+                "controller_pods": pods,
+                "controller_configured": configured if pods else None,
+                "controller_uid": controller_uid,
+            }
+        )
+        self.save()
+        if not configured:
+            raise ControllerConfigurationError(
+                "controller must run exactly ten reconciliation workers"
+            )
+        if verdict.status == "violation":
+            raise SemanticViolation(", ".join(verdict.reasons))
+        return verdict.status == "satisfied"
+
+    def checks(self, selected: tuple[str, ...]) -> dict[str, bool]:
+        observed = self.evidence["samples"]
+
+        def never(reason: str) -> bool:
+            return bool(observed) and all(
+                reason not in s["verdict"]["reasons"] for s in observed
+            )
+
+        return {
+            "declared_sequence_accepted": len(self.evidence["accepted"])
+            == len(selected) + 1,
+            "parent_identity": never("parent_identity"),
+            "accepted_input": never("accepted_input"),
+            "child_ownership": never("child_ownership"),
+            "ready_means_latest": never("ready_value"),
+            "latest_state_stable": self.stable_complete,
+            "ten_workers_in_observed_pods": bool(observed)
+            and all(s["controller_configured"] is not False for s in observed),
+        }
+
+
+def workers_configured(pods: list[Resource], worker_argument: str) -> bool:
+    """Whether every pod runs one container with exactly the worker argument."""
+    flag = worker_argument.split("=", 1)[0]
+    return all(
+        len(pod["spec"]["containers"]) == 1
+        and [
+            a
+            for a in pod["spec"]["containers"][0].get("args", [])
+            if a == flag or a.startswith(flag + "=")
+        ]
+        == [worker_argument]
+        for pod in pods
+    )
+
+
+def ready_controller_uid(pods: list[Resource]) -> str | None:
+    """The uid of the only live controller pod, once it is Ready."""
+    live = [p for p in pods if not p["metadata"].get("deletionTimestamp")]
+    if len(live) == 1 and any(
+        c.get("type") == "Ready" and c.get("status") == "True"
+        for c in live[0].get("status", {}).get("conditions", [])
+    ):
+        uid = live[0]["metadata"].get("uid")
+        return uid if isinstance(uid, str) else None
+    return None

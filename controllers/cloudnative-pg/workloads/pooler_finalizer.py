@@ -636,7 +636,7 @@ def main(argv: list[str]) -> int:
                 else "CloudNativePG application invariant failed; inspect semantic-outcome.json\n"
             )
             return 0 if success else 1
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
             evidence.update(status="harness_or_setup_failure", error=str(error))
             save()
             args.output.write_text(str(error) + "\n")

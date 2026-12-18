@@ -2,6 +2,7 @@
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 from sieve_tool.config import ControllerConfig
 from sieve_tool.constants import RunMode
@@ -13,21 +14,21 @@ from .instrumenter import run_instrumenter
 from .resources import docker_build_scope
 
 
-def application(config):
+def application(config: ControllerConfig) -> Path:
     return cache_path("controllers", config.controller_name)
 
 
 @bounded("network")
-def download_controller(controller_config: ControllerConfig):
+def download_controller(controller_config: ControllerConfig) -> None:
     target = application(controller_config)
     rmtree_if_exists(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     run(
-        ["git", "clone", controller_config.github_link, target],
+        ["git", "clone", controller_config.github_link, str(target)],
         operation="clone controller",
         category="network",
     )
-    git = ["git", "-C", target]
+    git = ["git", "-C", str(target)]
     available = run(
         [*git, "cat-file", "-e", f"{controller_config.commit}^{{commit}}"],
         operation="inspect controller revision",
@@ -59,7 +60,7 @@ def download_controller(controller_config: ControllerConfig):
         )
 
 
-def commit_instrumentation(config, message):
+def commit_instrumentation(config: ControllerConfig, message: str) -> None:
     target = application(config)
     run(["git", "add", "-A"], cwd=target, operation="stage instrumentation")
     run(
@@ -78,7 +79,7 @@ def commit_instrumentation(config, message):
     )
 
 
-def install_lib_for_controller(controller_config: ControllerConfig):
+def install_lib_for_controller(controller_config: ControllerConfig) -> None:
     destination = application(controller_config) / "sieve-dependency/src"
     shutil.copytree(repository_root() / "go/client", destination / "sieve.client")
     install_module(
@@ -91,7 +92,7 @@ def install_lib_for_controller(controller_config: ControllerConfig):
     commit_instrumentation(controller_config, "Install instrumentation dependencies")
 
 
-def remove_replacement_in_go_mod_file(file):
+def remove_replacement_in_go_mod_file(file: str | Path) -> None:
     path = Path(file)
     path.write_text(
         "".join(
@@ -102,14 +103,18 @@ def remove_replacement_in_go_mod_file(file):
     )
 
 
-def copy_build_files(controller_config_dir, config):
+def copy_build_files(
+    controller_config_dir: str | Path, config: ControllerConfig
+) -> None:
     target = application(config)
     source = asset_path(controller_config_dir) / "build"
     shutil.copy(source / "build.sh", target / "build.sh")
     shutil.copy(source / "Dockerfile", target / config.dockerfile_path)
 
 
-def update_go_mod_for_controller(controller_config_dir, controller_config):
+def update_go_mod_for_controller(
+    controller_config_dir: str | Path, controller_config: ControllerConfig
+) -> None:
     target = application(controller_config) / "go.mod"
     remove_replacement_in_go_mod_file(target)
     with target.open("a") as stream:
@@ -128,7 +133,9 @@ def update_go_mod_for_controller(controller_config_dir, controller_config):
     copy_build_files(controller_config_dir, controller_config)
 
 
-def instrumentation_config(config, mode, client_path):
+def instrumentation_config(
+    config: ControllerConfig, mode: str, client_path: str | Path
+) -> dict[str, Any]:
     return {
         "project": config.controller_name,
         "mode": mode,
@@ -139,7 +146,7 @@ def instrumentation_config(config, mode, client_path):
     }
 
 
-def instrument_controller(controller_config, mode):
+def instrument_controller(controller_config: ControllerConfig, mode: str) -> None:
     run_instrumenter(
         instrumentation_config(
             controller_config,
@@ -151,32 +158,50 @@ def instrument_controller(controller_config, mode):
     )
 
 
-def install_lib_for_controller_with_vendor(controller_config):
+def vendored(path: str | None, key: str) -> str:
+    if path is None:
+        raise ValueError(f"go_mod 'vendor' requires {key}")
+    return path
+
+
+def install_lib_for_controller_with_vendor(controller_config: ControllerConfig) -> None:
     shutil.copytree(
         repository_root() / "go/client",
-        application(controller_config) / controller_config.vendored_sieve_client_path,
+        application(controller_config)
+        / vendored(
+            controller_config.vendored_sieve_client_path, "vendored_sieve_client_path"
+        ),
     )
     commit_instrumentation(controller_config, "Install instrumentation dependencies")
 
 
-def update_go_mod_for_controller_with_vendor(controller_config_dir, controller_config):
+def update_go_mod_for_controller_with_vendor(
+    controller_config_dir: str | Path, controller_config: ControllerConfig
+) -> None:
     with (application(controller_config) / "go.mod").open("a") as stream:
         stream.write("require sieve.client v0.0.0\n")
     copy_build_files(controller_config_dir, controller_config)
     commit_instrumentation(controller_config, "Import instrumentation dependencies")
 
 
-def instrument_controller_with_vendor(controller_config, mode):
+def instrument_controller_with_vendor(
+    controller_config: ControllerConfig, mode: str
+) -> None:
     run_instrumenter(
         instrumentation_config(
             controller_config,
             mode,
-            application(controller_config) / controller_config.vendored_client_go_path,
+            application(controller_config)
+            / vendored(
+                controller_config.vendored_client_go_path, "vendored_client_go_path"
+            ),
         )
     )
 
 
-def build_controller(controller_config, image_tag, container_registry):
+def build_controller(
+    controller_config: ControllerConfig, image_tag: str, container_registry: str
+) -> None:
     with docker_build_scope() as environment:
         run(
             ["bash", "./build.sh", container_registry, image_tag],
@@ -196,7 +221,9 @@ def build_controller(controller_config, image_tag, container_registry):
     )
 
 
-def push_controller(controller_config, image_tag, container_registry):
+def push_controller(
+    controller_config: ControllerConfig, image_tag: str, container_registry: str
+) -> None:
     run(
         [
             "docker",
@@ -210,14 +237,14 @@ def push_controller(controller_config, image_tag, container_registry):
 
 @bounded("build")
 def setup_controller(
-    controller_config_dir,
-    controller_config,
-    mode,
-    image_tag,
-    build_only,
-    push_to_remote,
-    container_registry,
-):
+    controller_config_dir: str | Path,
+    controller_config: ControllerConfig,
+    mode: str,
+    image_tag: str,
+    build_only: bool,
+    push_to_remote: bool,
+    container_registry: str,
+) -> None:
     if not build_only:
         download_controller(controller_config)
         if controller_config.go_mod == "mod":
@@ -236,13 +263,15 @@ def setup_controller(
 
 
 def build_controllers(
-    controller_config_dir,
-    controller_config,
-    mode,
-    build_only=False,
-    push=False,
-    registry=None,
-):
+    controller_config_dir: str | Path,
+    controller_config: ControllerConfig,
+    mode: str,
+    build_only: bool = False,
+    push: bool = False,
+    registry: str | None = None,
+) -> None:
+    if registry is None:
+        raise ValueError("a container registry is required")
     modes = (
         (RunMode.LEARN, RunMode.TEST, RunMode.VANILLA)
         if mode == RunMode.ALL

@@ -8,10 +8,12 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, with_c
 
 from sieve_tool.events import Mask, Object
 
-Ignored: TypeAlias = Literal["SIEVE-IGNORE"]
-State: TypeAlias = dict[str, Object | Ignored]
-Digest: TypeAlias = dict[str, dict[str, int | Ignored] | Ignored]
-ControllerFamily: TypeAlias = list[str]
+# Plain aliases rather than `type` statements: TypeAdapter below validates
+# against them at runtime.
+Ignored: TypeAlias = Literal["SIEVE-IGNORE"]  # noqa: UP040
+State: TypeAlias = dict[str, Object | Ignored]  # noqa: UP040
+Digest: TypeAlias = dict[str, dict[str, int | Ignored] | Ignored]  # noqa: UP040
+ControllerFamily: TypeAlias = list[str]  # noqa: UP040
 
 
 @with_config(ConfigDict(strict=True, extra="forbid"))
@@ -22,7 +24,7 @@ class HistoryEntry(TypedDict):
     state: str
 
 
-History: TypeAlias = list[HistoryEntry]
+History: TypeAlias = list[HistoryEntry]  # noqa: UP040  # TypeAdapter needs a runtime alias
 
 
 class WorkloadOutcome(BaseModel):

@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +67,7 @@ class Recorder:
         ).get("items", [])
         sample = {
             "phase": phase,
-            "time": datetime.now(timezone.utc).isoformat(),
+            "time": datetime.now(UTC).isoformat(),
             "target_a": self.object("deployment", TARGET_A),
             "target_b": self.object("deployment", TARGET_B),
             "scaled_object": self.object("scaledobject", SCALED_OBJECT),
@@ -241,7 +242,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
     def accept(resource: dict[str, Any]) -> dict[str, Any]:
         evidence["accepted"].append(
-            {"time": datetime.now(timezone.utc).isoformat(), "resource": resource}
+            {"time": datetime.now(UTC).isoformat(), "resource": resource}
         )
         save()
         return resource
@@ -447,7 +448,7 @@ def run_workload(argv: list[str]) -> int:
     try:
         with execution(log_dir=args.output.parent / "kubectl-commands"):
             run(args)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # recorded as the run outcome
         args.output.parent.mkdir(parents=True, exist_ok=True)
         failed: dict[str, Any] = {
             "status": "harness-failed",
@@ -456,10 +457,8 @@ def run_workload(argv: list[str]) -> int:
             "workload": args.workload,
         }
         if evidence_path.exists():
-            try:
+            with contextlib.suppress(json.JSONDecodeError):
                 failed = {**json.loads(evidence_path.read_text()), **failed}
-            except json.JSONDecodeError:
-                pass
         evidence_path.write_text(json.dumps(failed, indent=2, sort_keys=True) + "\n")
         print(str(error), file=sys.stderr)
         return 1

@@ -546,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
                 else "Pooler replacement invariant failed\n"
             )
             return 0 if success else 1
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
             evidence.update(status="harness_or_setup_failure", error=str(error))
             save()
             args.output.write_text(str(error) + "\n")

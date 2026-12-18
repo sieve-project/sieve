@@ -1,13 +1,17 @@
 """Generate the GitHub Actions workflows that build and reproduce controllers."""
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from sieve_tool.constants import RunMode
 from sieve_tool.reproduce import reprod_map
 
-operators_for_CI = {
+# GitHub Actions YAML, built as plain dictionaries.
+type Workflow = dict[str, Any]
+
+operators_for_CI: dict[str, list[str]] = {
     "cassandra-operator": ["recreate", "scaledown-scaleup"],
     "casskop-operator": ["recreate", "scaledown-to-zero", "reducepdb"],
     "mongodb-operator": [
@@ -36,7 +40,7 @@ operators_for_CI = {
 }
 
 
-def job_template(self_hosted):
+def job_template(self_hosted: bool) -> Workflow:
     return {
         "runs-on": "self-hosted" if self_hosted else "ubuntu-22.04",
         "env": {
@@ -94,27 +98,27 @@ def job_template(self_hosted):
     }
 
 
-def collect_log_step(operator):
+def collect_log_step(operator: str) -> Workflow:
     return {
         "uses": "actions/upload-artifact@v4",
         "if": "always()",
-        "with": {"name": "sieve-%s-log" % (operator), "path": "runs"},
+        "with": {"name": f"sieve-{operator}-log", "path": "runs"},
     }
 
 
-def persistent_data_step(operator):
+def persistent_data_step(operator: str) -> Workflow:
     return {
         "uses": "JamesIves/github-pages-deploy-action@4.1.5",
         "name": "Persistent oracle data",
         "with": {
             "branch": "oracle-data",
-            "folder": "runs/oracles/%s" % (operator),
-            "target-folder": "%s/oracle" % (operator),
+            "folder": f"runs/oracles/{operator}",
+            "target-folder": f"{operator}/oracle",
         },
     }
 
 
-def generate_controller_image_build_jobs(self_hosted):
+def generate_controller_image_build_jobs(self_hosted: bool) -> dict[str, Workflow]:
     jobs = {}
     for operator in operators_for_CI:
         job = job_template(self_hosted)
@@ -125,9 +129,8 @@ def generate_controller_image_build_jobs(self_hosted):
         ]
         build_image = [
             {
-                "name": "Build Image - %s" % (mode),
-                "run": "uv run --locked --no-dev sieve build -c %s -m %s --push -r $IMAGE_NAMESPACE "
-                % (operator, mode),
+                "name": f"Build Image - {mode}",
+                "run": f"uv run --locked --no-dev sieve build -c {operator} -m {mode} --push -r $IMAGE_NAMESPACE ",
             }
             for mode in build_modes
         ]
@@ -136,16 +139,15 @@ def generate_controller_image_build_jobs(self_hosted):
     return jobs
 
 
-def generate_oracle_build_jobs(self_hosted):
+def generate_oracle_build_jobs(self_hosted: bool) -> dict[str, Workflow]:
     jobs = {}
     for operator in operators_for_CI:
         job = job_template(self_hosted)
         workload_set = set(operators_for_CI[operator])
         sieve_learn = [
             {
-                "name": "Sieve Learn - %s %s" % (operator, workload),
-                "run": "uv run --locked --no-dev sieve learn -c %s -w %s --build-oracle -r $IMAGE_NAMESPACE"
-                % (operator, workload),
+                "name": f"Sieve Learn - {operator} {workload}",
+                "run": f"uv run --locked --no-dev sieve learn -c {operator} -w {workload} --build-oracle -r $IMAGE_NAMESPACE",
             }
             for workload in sorted(workload_set)
         ]
@@ -156,7 +158,7 @@ def generate_oracle_build_jobs(self_hosted):
     return jobs
 
 
-def generate_bug_reproduction_jobs(self_hosted):
+def generate_bug_reproduction_jobs(self_hosted: bool) -> dict[str, Workflow]:
     jobs = {}
     for operator in operators_for_CI:
         job = job_template(self_hosted)
@@ -166,9 +168,8 @@ def generate_bug_reproduction_jobs(self_hosted):
                 continue
             sieve_test.append(
                 {
-                    "name": "Sieve Test - %s %s" % (operator, bug),
-                    "run": "uv run --locked --no-dev sieve reproduce -c %s -b %s -r $IMAGE_NAMESPACE"
-                    % (operator, bug),
+                    "name": f"Sieve Test - {operator} {bug}",
+                    "run": f"uv run --locked --no-dev sieve reproduce -c {operator} -b {bug} -r $IMAGE_NAMESPACE",
                 }
             )
         job["steps"].extend(sieve_test)
@@ -177,7 +178,7 @@ def generate_bug_reproduction_jobs(self_hosted):
     return jobs
 
 
-def generate_test_jobs(self_hosted):
+def generate_test_jobs(self_hosted: bool) -> dict[str, Workflow]:
     jobs = {}
     for operator in operators_for_CI:
         job = job_template(self_hosted)
@@ -188,9 +189,8 @@ def generate_test_jobs(self_hosted):
         ]
         build_image = [
             {
-                "name": "Build Image - %s" % (mode),
-                "run": "uv run --locked --no-dev sieve build -c %s -m %s -r $IMAGE_NAMESPACE"
-                % (operator, mode),
+                "name": f"Build Image - {mode}",
+                "run": f"uv run --locked --no-dev sieve build -c {operator} -m {mode} -r $IMAGE_NAMESPACE",
             }
             for mode in build_modes
         ]
@@ -199,7 +199,7 @@ def generate_test_jobs(self_hosted):
     return jobs
 
 
-def workflow_definitions():
+def workflow_definitions() -> dict[str, Workflow]:
     return {
         "regression-testing.yml": {
             "name": "Regression Testing",
@@ -229,11 +229,11 @@ def workflow_definitions():
     }
 
 
-def generate_workflows(directory):
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
+def generate_workflows(directory: str | Path) -> None:
+    target = Path(directory)
+    target.mkdir(parents=True, exist_ok=True)
     for name, data in workflow_definitions().items():
-        (directory / name).write_text(
+        (target / name).write_text(
             "# Generated by `uv run sieve ci generate`.\n"
             + yaml.safe_dump(data, sort_keys=False, width=1000)
         )

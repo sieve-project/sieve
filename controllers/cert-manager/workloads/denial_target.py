@@ -4,6 +4,7 @@ cert-manager returns its Secret write errors, so this profile is the negative
 control: a denied update of the issued Secret should surface and recover.
 """
 
+import json
 from typing import Any
 
 from workload import CertManagerTarget
@@ -91,7 +92,7 @@ class CertManagerAdapter:
             NAMESPACE,
             "--type=merge",
             "-p",
-            '{"spec":{"dnsNames":["%s","%s"]}}' % (TARGET.hostname, EXTRA_NAME),
+            json.dumps({"spec": {"dnsNames": [TARGET.hostname, EXTRA_NAME]}}),
         )
 
     def healthy(self, case: DenialCase, api: Any) -> bool:

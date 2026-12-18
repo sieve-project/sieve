@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 
-def create(directory, name):
+def create(directory: str | Path, name: str) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
         raise ValueError(
             "Controller name must contain only letters, digits, '.', '_' or '-'"
@@ -42,4 +42,4 @@ def create(directory, name):
     (root / "workloads/workload.py").write_text(
         'raise SystemExit("Implement the controller workload")\n'
     )
-    print(root)
+    return root

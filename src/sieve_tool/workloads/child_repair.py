@@ -168,7 +168,7 @@ def run(arguments: Sequence[str], target: RepairTarget, *, timeout: float) -> in
                     raise RuntimeError("Child repair did not remain consistent")
             evidence["settle_seconds"] = args.settle_seconds
             evidence["status"] = "repaired"
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
             evidence["error"] = str(error)
             args.output.write_text(str(error) + "\n")
             return 1

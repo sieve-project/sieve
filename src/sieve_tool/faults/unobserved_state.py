@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from collections.abc import Sequence
 
@@ -31,11 +32,13 @@ from sieve_tool.plans import (
     write_plan,
 )
 
+log = logging.getLogger(__name__)
+
 
 def unobserved_state_detectable_pass(
     test_context: TestContext, event_vertices: Sequence[EventVertex[ControllerHear]]
 ) -> list[EventVertex[ControllerHear]]:
-    print("Running unobserved state detectable pass...")
+    log.info("Running unobserved state detectable pass...")
     candidate_vertices = []
     for vertex in event_vertices:
         controller_hear = vertex.content
@@ -53,31 +56,31 @@ def unobserved_state_detectable_pass(
             controller_hear.signature_counter,
         ):
             candidate_vertices.append(vertex)
-    print("{} -> {} receipts".format(len(event_vertices), len(candidate_vertices)))
+    log.info(f"{len(event_vertices)} -> {len(candidate_vertices)} receipts")
     return candidate_vertices
 
 
 def causality_hear_filtering_pass(
     event_vertices: Sequence[EventVertex[ControllerHear]],
 ) -> list[EventVertex[ControllerHear]]:
-    print("Running optional pass: causality-filtering...")
+    log.info("Running optional pass: causality-filtering...")
     candidate_vertices = []
     for vertex in event_vertices:
         if len(vertex.out_inter_reconciler_edges) > 0:
             candidate_vertices.append(vertex)
-    print("{} -> {} receipts".format(len(event_vertices), len(candidate_vertices)))
+    log.info(f"{len(event_vertices)} -> {len(candidate_vertices)} receipts")
     return candidate_vertices
 
 
 def overwrite_filtering_pass(
     event_vertices: Sequence[EventVertex[ControllerHear]],
 ) -> list[EventVertex[ControllerHear]]:
-    print("Running optional pass: overwrite-filtering...")
+    log.info("Running optional pass: overwrite-filtering...")
     candidate_vertices = []
     for vertex in event_vertices:
         if len(vertex.content.cancelled_by) > 0:
             candidate_vertices.append(vertex)
-    print("{} -> {} receipts".format(len(event_vertices), len(candidate_vertices)))
+    log.info(f"{len(event_vertices)} -> {len(candidate_vertices)} receipts")
     return candidate_vertices
 
 
@@ -192,14 +195,12 @@ def unobserved_state_analysis(
         )
 
         i += 1
-        file_name = os.path.join(
-            path, "unobserved-state-test-plan-{}.yaml".format(str(i))
-        )
+        file_name = os.path.join(path, f"unobserved-state-test-plan-{str(i)}.yaml")
         if test_context.common_config.persist_test_plans_enabled:
             write_plan(unobserved_state_test_plan, file_name)
 
     cprint(
-        "Generated {} unobserved-state test plan(s) in {}".format(i, path),
+        f"Generated {i} unobserved-state test plan(s) in {path}",
         Color.OKGREEN,
     )
     return (

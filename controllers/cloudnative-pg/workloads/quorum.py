@@ -568,7 +568,7 @@ def main(argv: list[str] | None = None) -> int:
                     for node in list(isolated):
                         try:
                             restore(node)
-                        except Exception as error:
+                        except Exception as error:  # noqa: BLE001  # restore every node, then raise
                             errors.append(str(error))
                 evidence["network_restore_errors"] = errors
                 save()
@@ -713,7 +713,7 @@ def main(argv: list[str] | None = None) -> int:
             save()
             args.output.write_text("FINISH-SIEVE-TEST\n")
             return 0 if evidence["status"] == "passed" else 1
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # recorded as the run outcome
             evidence.update(status="incomplete", error=str(error))
             check("quorum_workload_completed", False)
             args.output.write_text("ERROR: " + str(error) + "\n")

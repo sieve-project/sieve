@@ -133,7 +133,7 @@ def extract_name(obj: Object | None) -> str:
 def extract_generate_name(obj: Object | None) -> str | None:
     if obj is None:
         raise ValueError("generateName is unavailable on a null object")
-    meta = obj["metadata"] if "metadata" in obj else obj
+    meta = obj.get("metadata", obj)
     if not isinstance(meta, dict):
         raise ValueError("object metadata must be an object")
     value = meta.get("generateName")
@@ -327,18 +327,17 @@ def conflicting_event(
 ) -> bool:
     if conflicting_event_type(prev_controller_hear.etype, cur_controller_hear.etype):
         return True
-    elif (
-        prev_controller_hear.etype != ControllerHearTypes.DELETED
-        and cur_controller_hear.etype != ControllerHearTypes.DELETED
-        and conflicting_event_payload(
-            prev_controller_hear.slim_cur_obj_map,
-            cur_controller_hear.obj_map,
-            masked_keys,
-            masked_paths,
-        )
+    if ControllerHearTypes.DELETED in (
+        prev_controller_hear.etype,
+        cur_controller_hear.etype,
     ):
-        return True
-    return False
+        return False
+    return conflicting_event_payload(
+        prev_controller_hear.slim_cur_obj_map,
+        cur_controller_hear.obj_map,
+        masked_keys,
+        masked_paths,
+    )
 
 
 def is_creation_or_deletion(etype: str) -> bool:
@@ -352,7 +351,7 @@ def is_creation_or_deletion(etype: str) -> bool:
 
 
 def get_event_signature(event: ControllerHear | ControllerWrite) -> str:
-    assert isinstance(event, ControllerHear) or isinstance(event, ControllerWrite)
+    assert isinstance(event, (ControllerHear, ControllerWrite))
     signature = (
         event.etype
         if is_creation_or_deletion(event.etype)

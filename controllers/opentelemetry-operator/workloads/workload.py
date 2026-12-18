@@ -543,7 +543,7 @@ def run_workload(argv: list[str]) -> int:
             args.output.parent / "kubectl-commands",
         ):
             run(args, evidence)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # recorded as the run outcome
         error_message = str(error)
         evidence["error"] = error_message
         evidence["traceback"] = traceback.format_exc()

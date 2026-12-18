@@ -69,40 +69,29 @@ def detectable_event_diff(
         # undetectable if the first event is not ADDED
         if prev_etype == EVENT_NONE_TYPE and cur_etype != ControllerHearTypes.ADDED:
             return False
-        # undetectable if not in detectable_controller_hear_types
         if cur_etype not in detectable_controller_hear_types:
             return False
-        # undetectable if nothing changed after update
-        elif diff_prev_obj == diff_cur_obj and cur_etype == ControllerHearTypes.UPDATED:
-            return False
-        else:
-            return True
-    else:
-        # undetectable if not in detectable_controller_write_types
-        if cur_etype not in detectable_controller_write_types:
-            return False
-        # undetectable if nothing changed after update or patch
-        elif diff_prev_obj == diff_cur_obj and (
-            cur_etype == ControllerWriteTypes.UPDATE
-            or cur_etype == ControllerWriteTypes.PATCH
-            or cur_etype == ControllerWriteTypes.STATUS_UPDATE
-            or cur_etype == ControllerWriteTypes.STATUS_PATCH
-        ):
-            return False
-        # undetectable if status update/patch does not modify status
-        elif (
-            diff_prev_obj is not None
-            and "status" not in diff_prev_obj
-            and diff_cur_obj is not None
-            and "status" not in diff_cur_obj
-            and (
-                cur_etype == ControllerWriteTypes.STATUS_UPDATE
-                or cur_etype == ControllerWriteTypes.STATUS_PATCH
-            )
-        ):
-            return False
-        else:
-            return True
+        # An update that changes nothing is undetectable.
+        return not (
+            diff_prev_obj == diff_cur_obj and cur_etype == ControllerHearTypes.UPDATED
+        )
+    if cur_etype not in detectable_controller_write_types:
+        return False
+    status_writes = (
+        ControllerWriteTypes.STATUS_UPDATE,
+        ControllerWriteTypes.STATUS_PATCH,
+    )
+    updates = (ControllerWriteTypes.UPDATE, ControllerWriteTypes.PATCH, *status_writes)
+    if diff_prev_obj == diff_cur_obj and cur_etype in updates:
+        return False
+    # A status write is undetectable when neither object has a status.
+    return not (
+        cur_etype in status_writes
+        and diff_prev_obj is not None
+        and "status" not in diff_prev_obj
+        and diff_cur_obj is not None
+        and "status" not in diff_cur_obj
+    )
 
 
 def nondeterministic_key(
