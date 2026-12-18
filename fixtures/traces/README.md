@@ -1,35 +1,27 @@
 # Trace behavior fixtures
 
-The expectations were captured at main revision
-2824240fd9727d92cccee2a54bee633a0d5c13f9 before changing the parser or event model.
-They record decoded fields, operation intervals, graph vertices and edges,
-derived differences/counters, and the complete generated plan contents.
-Compression and relaxed reconciliation boundaries are exercised independently.
+Most cases hold a coordinator trace and the expected decoded fields, operation
+intervals, graph vertices and edges, derived differences and counters, and
+generated plans. Compression and relaxed reconciler boundaries are checked
+separately (`expected-<compress>-<loosen>.json.gz`). `dual-informer` holds only
+a trace; its test checks the cache histories and observer selection directly.
 
-`secret-generator` and `rabbitmq` derive from the retained, successful VM learning
-runs. Credential payloads are replaced with numbered fixture values consistently
-throughout each trace and oracle. Metadata annotations and managed fields are
-removed; these are already masked by the harness. Ordinary log lines become blank
-lines, retaining their positions. Original VM evidence is unchanged.
+| Case | Covers |
+| --- | --- |
+| `secret-generator`, `rabbitmq` | Real learning runs |
+| `interleaved` | Out-of-order IDs, concurrent reconcilers, Get and List reads, null and missing objects, trivial reconciles, writes outside a reconciler, and operations cut off at the end of a trace |
+| `annotated` | Annotated writes outside a reconciler and their filtering |
+| `dual-informer` | Separate cache histories for a full-object and a metadata-only informer on the same resource (External Secrets) |
 
-`interleaved` exercises out-of-order IDs, different reconcilers running together,
-Get/List reads, null and missing objects, trivial reconciliation, writes outside
-a recognized reconciler and operations interrupted at the end of a trace.
-`annotated` records standalone annotated writes and their existing filtering.
-The in-reconciler annotated-write path currently fails because its event lacks
-`set_range`; the refactor must keep that unsupported path explicit. Enabling it
-requires a separate behavior change. The existing decoded `from_cache` flag is
-also retained; the old decoder passes booleans to a string comparison.
+Two existing behaviors are kept on purpose. An annotated write inside a
+reconciler is unsupported, because its event has no `set_range`. The decoded
+`from_cache` flag is kept as it is. Changing either is a separate behavior
+change.
 
-Trace and expectation files are gzip-compressed to keep repeated Kubernetes
-payloads small. Read one with `gzip -dc PATH`. CI only compares expectations;
-it does not regenerate them.
+Traces from real runs have credentials replaced with numbered fixture values,
+annotations and managed fields removed, and ordinary log lines blanked so line
+positions stay the same. In `dual-informer`, the three metadata-only Secret
+receipts are marked `metadata-informer`.
 
-`dual-informer/trace.log.gz` comes from the External Secrets v2.14.0 deletion
-learning pass in `runs/external-secrets-sieve-retry2-vm`. It retains the Sieve
-records and their payloads/order, omitting ordinary log lines. Its three
-metadata-only Secret receipts are explicitly annotated `metadata-informer` to
-specify the provenance that was missing from that run. The original evidence is
-unchanged. This regression checks separate cache histories and generated
-observer selection; native client-go and coordinator RPC tests verify emission
-and replay independently. It is not part of the older frozen corpus.
+Files are gzip-compressed. Read one with `gzip -dc PATH`. CI only compares the
+expectations; it does not regenerate them.

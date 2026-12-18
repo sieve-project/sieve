@@ -63,9 +63,9 @@ For a small controller example, see the [Mittwald Secret Generator integration](
 | `src/sieve_tool/` | Installed Python CLI, builds, runtime, analysis, and oracles |
 | `go/` | Client hooks, fault coordinator, and Go instrumenter |
 | `controllers/` | Controller build/deploy profiles and workloads |
-| `fixtures/` | Historical reproduction plans and reference oracles |
+| `fixtures/` | Reviewed plans, traces, and oracle results that tests compare against |
 | `infra/` | Kubernetes storage manifests and optional Ansible provisioning |
-| `tests/` | Harness regression tests |
+| `tests/` | Unit, fixture contract, and controller profile tests |
 | `.cache/` | Downloaded sources, binaries, and cluster setup (ignored) |
 | `runs/` | New results, learned plans, and learned oracles (ignored) |
 

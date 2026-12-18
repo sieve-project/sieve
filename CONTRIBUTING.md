@@ -26,6 +26,19 @@ uv run --locked pip-audit --local --skip-editable
 package; it does not add the repository root to `sys.path`. Workloads under
 `controllers/` are integration programs, separate from pytest tests.
 
+Tests are grouped by what they check:
+
+- `tests/unit/`: harness modules, CLI commands and shared workloads.
+- `tests/contracts/`: behavior pinned by the reviewed files in `fixtures/`.
+- `tests/controllers/`: controller profiles and their workloads.
+
+Shared helpers live in `tests/support.py` (`ROOT`, `write_command`,
+`command_env`, `load_module`); pytest puts `tests/` on `sys.path` so tests
+import them directly. A fake `kubectl` or other tool is a Python script written
+with `write_command` and found through `command_env`. A fake that keeps state
+in a file must replace that file atomically, because a deadline can kill the
+fake mid-write.
+
 The host harness uses Python 3.14.9, uv 0.13.5, and Go 1.27.3.
 The Go toolchain is selected by `go.work`; CI reads that file too.
 Controller Dockerfiles retain their experiment-specific compilers and SDKs.

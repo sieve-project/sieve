@@ -40,6 +40,7 @@ environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 addopts = ["--import-mode=importlib"]
 
 [tool.ruff]
@@ -49,6 +50,9 @@ extend-exclude = [".cache"]
 
 [tool.ruff.lint]
 select = ["E9", "F", "B", "I"]
+
+[tool.ruff.lint.isort]
+known-local-folder = ["support", "write_denial_fakes"]
 
 [tool.ruff.per-file-target-version]
 "controllers/cloudnative-pg/workloads/rolling_client.py" = "py39"

@@ -1,25 +1,23 @@
 # Oracle behavior contracts
 
-Captured from main revision 9d8f4ee50d60abc8ae25c06cbc5019c3e701ee7b before
-refactoring artifact loading, comparison or result serialization. The four gzip
-JSON documents contain inputs and reviewed expectations for learned state,
-event counts, field masks, controller-family exclusions, exact verdicts and
-saved result fields. They are compared in CI, never regenerated there.
+Each gzip JSON document holds oracle inputs and the reviewed expectations for
+them: learned state, event counts, field masks, controller-family exclusions,
+verdicts and saved result fields. `tests/contracts` compares the oracle against
+them. CI never regenerates them.
 
-The two Secret Generator groups retain 24 test outcomes from the successful
-Oct 24 run and the preceding run with two incomplete missed-state schedules.
-Generated credential data is replaced consistently with numbered fixture values.
-Already-masked annotations and managed fields are removed. Logs retain the
-lines selected by existing validation and panic checks; unused custom history
-is empty. Original experiment artifacts are unchanged.
+| File | Covers |
+| --- | --- |
+| `secret-generator-all-pass.json.gz` | 12 Secret Generator test runs that all pass |
+| `secret-generator-two-failures.json.gz` | The same 12 schedules, with two missed-state runs that did not complete |
+| `operands.json.gz` | Missing and extra resources and fields, ownership, list order, type changes, event counts, panics, workload errors, incomplete injections and nonzero process exits |
+| `learning.json.gz` | Differing fields, list positions, baseline resource identities and controller families during learning |
 
-The small operand cases cover missing/extra resources and fields, ownership,
-list ordering, type changes, event counts, panics, workload errors, incomplete
-injections and nonzero process outcomes. The learning group covers differing
-fields, list positions, baseline resource identities and controller families.
-Existing limitations, including how learning treats type changes, are frozen.
-Plans are rendered with sorted YAML keys so fixture JSON member order cannot
-change the saved plan text.
+The Secret Generator documents come from real runs. Generated credentials are
+replaced with numbered fixture values, already-masked annotations and managed
+fields are removed, and logs keep only the lines that validation and panic
+checks read. Plans are rendered with sorted YAML keys, so member order in the
+JSON cannot change the saved plan text.
 
-Read a document with `gzip -dc PATH`. Do not refresh these expectations to make
-an implementation change pass; review any verdict or masking change separately.
+Known limitations, such as how learning treats type changes, are recorded as
+they are. Read a document with `gzip -dc PATH`. Do not update an expectation to
+make a change pass; review any verdict or masking change on its own.
