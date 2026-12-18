@@ -17,6 +17,7 @@ from sieve_tool.acceptance.evidence import (
     verify_workload,
 )
 from sieve_tool.acceptance.suite import (
+    DEFAULT_SUITE,
     IMAGE_ADAPTER,
     MODES,
     ImageManifest,
@@ -133,11 +134,16 @@ def _single_budget(
 
 
 def build_images(
-    root: Path, expected: str, registry: str, output: Path, common: CommonConfig
+    root: Path,
+    expected: str,
+    registry: str,
+    output: Path,
+    common: CommonConfig,
+    fixture: str = DEFAULT_SUITE,
 ) -> None:
     source = _source(root, expected)
     _settings(common)
-    suite = load_suite(root)
+    suite = load_suite(root, fixture)
     _profile(root, suite)
     if output.exists():
         raise FileExistsError(f"Image manifest already exists: {output}")
@@ -147,7 +153,7 @@ def build_images(
         raise ValueError(
             "Image manifests inside the checkout belong under .cache/ or runs/"
         )
-    inputs = build_inputs(root)
+    inputs = build_inputs(root, suite.controller)
     # Validate the registry before launching any build.
     ImageManifest(
         registry=registry, built_revision=expected, build_inputs=inputs, images={}
@@ -189,7 +195,7 @@ def build_images(
                         output=logs / f"{name}-{mode}.log",
                     )
 
-        if build_inputs(root) != inputs:
+        if build_inputs(root, suite.controller) != inputs:
             raise ValueError("Image build inputs changed while building")
         verify_revision(root, source["revision"])
         images = _inspect(image_references(suite, registry))
@@ -252,10 +258,11 @@ def execute(
     selection: Selection,
     output: Path,
     common: CommonConfig,
+    fixture: str = DEFAULT_SUITE,
 ) -> dict[str, object]:
     source = _source(root, expected)
     _settings(common)
-    suite = load_suite(root)
+    suite = load_suite(root, fixture)
     profile = _profile(root, suite)
     overrides = profile.test_setting.get(suite.workload, {}).get("process_timeouts", {})
     budget = _single_budget(common, overrides)
@@ -263,7 +270,7 @@ def execute(
     manifest = read_artifact(images_path, IMAGE_ADAPTER)
     references = image_references(suite, manifest.registry)
     if set(manifest.images) != set(references) or manifest.build_inputs != build_inputs(
-        root
+        root, suite.controller
     ):
         raise ValueError(
             "Image manifest does not match this checkout's image build inputs; rebuild the acceptance images"
@@ -319,7 +326,9 @@ def execute(
             for case in cases:
                 target = output / "plans" / case.relative_path
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(suite_directory(root) / case.relative_path, target)
+                shutil.copy2(
+                    suite_directory(root, fixture) / case.relative_path, target
+                )
             _stage(
                 record,
                 output,

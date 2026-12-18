@@ -85,16 +85,49 @@ def parser():
         type=Path,
         help="Count a generated plan corpus without implying it was all executed",
     )
-    report.add_argument(
+    report_kind = report.add_mutually_exclusive_group()
+    report_kind.add_argument(
         "--proofs",
         action="store_true",
         help="Report physical and semantic evidence separately from raw alarms",
     )
-    denial_report = commands.add_parser(
-        "denial-report", help="Summarize write-denial verdicts under a result root"
+    report_kind.add_argument(
+        "--write-denial",
+        action="store_true",
+        help="Summarize write-denial verdicts (default results: runs/vanilla)",
     )
-    denial_report.add_argument("--results", type=Path)
-    denial_report.add_argument("--json", action="store_true")
+    report.add_argument(
+        "--json", action="store_true", help="Print --write-denial verdicts as JSON"
+    )
+    metadata = commands.add_parser(
+        "metadata", help="Plan and review bounded metadata history cases"
+    )
+    metadata_ops = metadata.add_subparsers(dest="operation", required=True)
+    metadata_plan = metadata_ops.add_parser(
+        "plan", help="Freeze control and fault plans; launches no workloads"
+    )
+    metadata_plan.add_argument(
+        "-c", "--controller", action="append", dest="controllers"
+    )
+    metadata_plan.add_argument("--max-cases", type=int, default=16)
+    metadata_plan.add_argument("-o", "--output", type=Path, required=True)
+    metadata_report = metadata_ops.add_parser(
+        "report", help="Pair executed cases with a frozen exploration"
+    )
+    metadata_report.add_argument("--exploration", type=Path, required=True)
+    metadata_report.add_argument("--case", type=Path, action="append", default=[])
+    metadata_report.add_argument("-o", "--output", type=Path, required=True)
+    metadata_summary = metadata_ops.add_parser(
+        "summary", help="Summarize declared histories and executed cases"
+    )
+    metadata_summary.add_argument("--case", type=Path, action="append", required=True)
+    metadata_summary.add_argument("-o", "--output", type=Path, required=True)
+    metadata_coverage = metadata_ops.add_parser(
+        "coverage", help="Check a collected trace for delivery overlap"
+    )
+    metadata_coverage.add_argument("trace", type=Path)
+    metadata_coverage.add_argument("--observations", type=Path, required=True)
+    metadata_coverage.add_argument("-o", "--output", type=Path, required=True)
     commands.add_parser("doctor", help="Check external tools and Python dependencies")
     plan_check = commands.add_parser(
         "check-plans", help="Compare learned plans with historical reproductions"
@@ -112,15 +145,18 @@ def parser():
     )
     acceptance_ops = acceptance.add_subparsers(dest="operation", required=True)
     image_build = acceptance_ops.add_parser("build-images")
+    image_build.add_argument("--fixture", default="secret-generator")
     image_build.add_argument("--expected-revision", required=True)
     image_build.add_argument("--registry", required=True)
     image_build.add_argument("--output", type=Path, required=True)
     acceptance_run = acceptance_ops.add_parser("run")
+    acceptance_run.add_argument("--fixture", default="secret-generator")
     acceptance_run.add_argument("--expected-revision", required=True)
     acceptance_run.add_argument("--images", type=Path, required=True)
     acceptance_run.add_argument("--suite", choices=("smoke", "full"), default="smoke")
     acceptance_run.add_argument("--output", type=Path, required=True)
     acceptance_verify = acceptance_ops.add_parser("verify")
+    acceptance_verify.add_argument("--fixture", default="secret-generator")
     acceptance_verify.add_argument("--results", type=Path, required=True)
     acceptance_verify.add_argument("--output", type=Path)
     ci = commands.add_parser("ci", help="Manage generated workflows")
@@ -196,9 +232,21 @@ def _main(argv=None):
             return run()
         root = find_repository(arguments.repo)
         # Resolve user paths before entering the repository's execution scope.
-        for name in ("config", "plan", "oracle_root", "results", "images", "checkout"):
+        for name in (
+            "config",
+            "plan",
+            "oracle_root",
+            "results",
+            "images",
+            "checkout",
+            "exploration",
+            "trace",
+            "observations",
+        ):
             if hasattr(arguments, name):
                 setattr(arguments, name, _input(getattr(arguments, name), root))
+        if hasattr(arguments, "case"):
+            arguments.case = [_input(path, root) for path in arguments.case]
         if getattr(arguments, "output", None) is not None:
             arguments.output = arguments.output.expanduser().resolve()
         with repository(root):
@@ -215,6 +263,46 @@ def _main(argv=None):
     except ProcessError as error:
         print(f"sieve: {error}", file=sys.stderr)
         return 1
+
+
+def _write_new_json(path: Path, value: object) -> None:
+    if path.exists() or path.is_symlink():
+        raise ValueError(f"{path} already exists; choose a fresh output")
+    with path.open("x") as stream:
+        json.dump(value, stream, indent=2)
+        stream.write("\n")
+
+
+def _metadata(arguments) -> int:
+    if arguments.operation == "plan":
+        from sieve_tool.testing.metadata_explorer import freeze
+
+        controllers = arguments.controllers
+        freeze(
+            arguments.output,
+            tuple(controllers) if controllers else None,
+            arguments.max_cases,
+        )
+        return 0
+    if arguments.operation == "report":
+        from sieve_tool.testing.metadata_explorer import report
+
+        try:
+            result = report(arguments.exploration, arguments.case)
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"invalid exploration: {error}") from error
+        _write_new_json(arguments.output, result)
+        return 0
+    if arguments.operation == "summary":
+        from sieve_tool.testing.sequence_report import summarize
+
+        _write_new_json(arguments.output, summarize(arguments.case))
+        return 0
+    from sieve_tool.testing.sequence_coverage import review
+
+    coverage = review(arguments.trace, arguments.observations)
+    _write_new_json(arguments.output, coverage)
+    return 0 if coverage["verified"] else 1
 
 
 def _dispatch(arguments, root, common):
@@ -323,16 +411,22 @@ def _dispatch(arguments, root, common):
 
         if arguments.plans is not None and not arguments.proofs:
             raise ValueError("--plans requires --proofs")
+        if arguments.json and not arguments.write_denial:
+            raise ValueError("--json requires --write-denial")
+        if arguments.write_denial:
+            from sieve_tool.testing.write_catalog import print_report
+
+            return print_report(
+                arguments.results or root / "runs/vanilla", arguments.json
+            )
         directory = arguments.results or root / "runs/test"
         return (
             proof_report(directory, arguments.plans)
             if arguments.proofs
             else report(directory)
         )
-    if arguments.command == "denial-report":
-        from sieve_tool.testing.write_catalog import print_report
-
-        return print_report(arguments.results or root / "runs/vanilla", arguments.json)
+    if arguments.command == "metadata":
+        return _metadata(arguments)
     if arguments.command == "controller":
         from sieve_tool.scaffold import create
 
@@ -350,6 +444,7 @@ def _dispatch(arguments, root, common):
                 arguments.registry,
                 arguments.output,
                 common,
+                arguments.fixture,
             )
         elif arguments.operation == "run":
             report = acceptance_runner.execute(
@@ -359,10 +454,11 @@ def _dispatch(arguments, root, common):
                 arguments.suite,
                 arguments.output,
                 common,
+                arguments.fixture,
             )
             print(json.dumps({k: v for k, v in report.items() if k != "tests"}))
         else:
-            report = verify(arguments.results, load_suite(root))
+            report = verify(arguments.results, load_suite(root, arguments.fixture))
             if arguments.output is not None:
                 with arguments.output.open("x") as stream:
                     json.dump(report, stream, indent=2)

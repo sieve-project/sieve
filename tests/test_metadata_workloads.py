@@ -370,7 +370,7 @@ def test_metadata_workload_refuses_a_preexisting_dependency_before_creating_pare
 def test_overlap_schedule_can_submit_removal_before_change_converges_and_requires_separate_trace_proof(
     tmp_path, metadata_cluster, operator, channel
 ):
-    from sieve_tool.testing.sequence_coverage import main as review_coverage
+    from sieve_tool.cli import main
 
     path = Path(metadata_cluster["METADATA_TEST_CLUSTER"])
     state = json.loads(path.read_text())
@@ -386,8 +386,10 @@ def test_overlap_schedule_can_submit_removal_before_change_converges_and_require
     assert evidence["overlap_status"] == "not_reviewed"
     coverage_path = output.with_name("metadata-coverage.json")
     assert (
-        review_coverage(
+        main(
             [
+                "metadata",
+                "coverage",
                 metadata_cluster["METADATA_TEST_TRACE"],
                 "--observations",
                 str(observations),

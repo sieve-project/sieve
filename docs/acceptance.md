@@ -8,6 +8,11 @@ Both execute a vanilla workload and learn two fresh baselines first. The suite i
 a positive regression check: any raw alarm, failed workload, ineffective fault or
 missing evidence fails acceptance. Ordinary bug-finding commands are unchanged.
 
+Suites live in `fixtures/acceptance/<name>/`. Each `suite.json` names the
+controller profile, workload, pinned revision, Kubernetes version and frozen
+plans; smoke cases run first. The commands below use the default
+`secret-generator` suite; pass `--fixture <name>` to run another.
+
 ## Linux host and image cache
 
 Use a clean Git checkout and its editable Python installation (`uv sync --locked`).

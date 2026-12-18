@@ -1,4 +1,8 @@
-"""Frozen schedules and the source inputs needed to reuse instrumented images."""
+"""Frozen schedules and the source inputs needed to reuse instrumented images.
+
+Each suite lives in ``fixtures/acceptance/<name>/`` as a ``suite.json`` that
+names the controller, workload and Kubernetes version, plus the frozen plans.
+"""
 
 import hashlib
 import json
@@ -16,11 +20,13 @@ Hex64 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 ImageID = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 type Selection = Literal["smoke", "full"]
 MODES = ("vanilla", "learn", "test")
+DEFAULT_SUITE = "secret-generator"
+Name = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 
 
 class Case(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
-    name: Annotated[str, Field(pattern=r"^[a-z0-9-]+$")]
+    name: Annotated[str, Field(pattern=r"^[a-z0-9-]+-[0-9]+$")]
     family: Literal["intermediate-state", "unobserved-state"]
     sha256: Hex64
     smoke: bool
@@ -33,19 +39,19 @@ class Case(BaseModel):
 class Suite(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
     version: Literal[1]
-    controller: Literal["kubernetes-secret-generator"]
-    workload: Literal["create-update-recreate"]
+    controller: Name
+    workload: Name
     controller_revision: Hex40
-    kubernetes_version: Literal["v1.24.10"]
-    cases: list[Case]
+    kubernetes_version: Annotated[str, Field(pattern=r"^v[0-9]+\.[0-9]+\.[0-9]+$")]
+    cases: Annotated[list[Case], Field(min_length=1)]
 
     def select(self, selection: Selection) -> list[Case]:
+        """Smoke cases run first, then each family in plan-number order."""
         cases = [case for case in self.cases if selection == "full" or case.smoke]
         return sorted(
             cases,
             key=lambda case: (
-                case.name
-                not in {"unobserved-state-test-plan-1", "unobserved-state-test-plan-7"},
+                not case.smoke,
                 case.family,
                 int(case.name.rsplit("-", 1)[1]),
             ),
@@ -65,24 +71,19 @@ SUITE_ADAPTER = TypeAdapter(Suite)
 IMAGE_ADAPTER = TypeAdapter(ImageManifest)
 
 
-def suite_directory(root: Path) -> Path:
-    return root / "fixtures/acceptance/secret-generator"
+def suite_directory(root: Path, name: str = DEFAULT_SUITE) -> Path:
+    return root / "fixtures/acceptance" / name
 
 
-def load_suite(root: Path) -> Suite:
-    directory = suite_directory(root)
+def load_suite(root: Path, name: str = DEFAULT_SUITE) -> Suite:
+    directory = suite_directory(root, name)
     suite = read_artifact(directory / "suite.json", SUITE_ADAPTER)
-    if len(suite.cases) != 12 or len({c.name for c in suite.cases}) != 12:
-        raise ValueError("Acceptance suite must contain twelve distinct frozen plans")
-    for selection in ("smoke", "full"):
-        cases = suite.select(selection)
-        expected = (1, 1) if selection == "smoke" else (5, 7)
-        actual = tuple(
-            sum(c.family == family for c in cases)
-            for family in ("intermediate-state", "unobserved-state")
-        )
-        if actual != expected:
-            raise ValueError(f"Unexpected {selection} acceptance case counts: {actual}")
+    if len({c.name for c in suite.cases}) != len(suite.cases):
+        raise ValueError("Acceptance suite case names must be distinct")
+    if not suite.select("smoke"):
+        raise ValueError("Acceptance suite needs at least one smoke case")
+    if not (root / "controllers" / suite.controller / "config.json").is_file():
+        raise ValueError(f"Acceptance suite controller not found: {suite.controller}")
     for case in suite.cases:
         path = directory / case.relative_path
         if file_hash(path) != case.sha256:
@@ -107,7 +108,7 @@ def image_references(suite: Suite, registry: str) -> list[str]:
     ]
 
 
-def build_inputs(root: Path) -> dict[str, str]:
+def build_inputs(root: Path, controller: str) -> dict[str, str]:
     # Ignore generated caches; track source bytes and executable bits for the
     # hooks, AST rewrites, image build rules and the pinned controller profile.
     paths = [
@@ -115,7 +116,7 @@ def build_inputs(root: Path) -> dict[str, str]:
         "go/instrumenter",
         "go.work",
         "go.work.sum",
-        "controllers/kubernetes-secret-generator",
+        f"controllers/{controller}",
         "src/sieve_tool/build",
         "src/sieve_tool/docker_proxy.py",
         "src/sieve_tool/common/config.py",

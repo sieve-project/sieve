@@ -342,26 +342,24 @@ class FaultPlan(PlanModel):
             and self.workload.startswith("metadata-")
             and "-at-" in self.workload
         ):
-            from sieve_tool.testing.metadata_cases import SCOPES, case_for_workload
+            from sieve_tool.common.config import metadata_subjects
+            from sieve_tool.testing.metadata_cases import case_for_workload, subject_key
 
-            operator = {
-                "externalsecret": "external-secrets",
-                "certificate": "cert-manager",
-            }.get(self.delivery_overlap.resource_key.split("/")[0], "")
-            case = case_for_workload(operator, self.workload)
-            kind, frame = SCOPES[operator]
-            held, released = (
-                case.history.steps[case.hold_after_step - 1],
-                case.history.steps[case.release_after_step - 1],
+            resource = self.delivery_overlap.resource_key.split("/")[0]
+            operator = next(
+                (
+                    name
+                    for name, subject in metadata_subjects().items()
+                    if subject["resource"] == resource
+                ),
+                "",
             )
+            case = case_for_workload(operator, self.workload)
             if (
-                self.delivery_overlap.resource_key
-                != kind + "/default/sieve-metadata-subject"
-                or self.delivery_overlap.reconciler != frame
-                or self.delivery_overlap.hold_phase
-                != f"metadata-{case.hold_after_step}-{held.operation}"
-                or self.delivery_overlap.release_phase
-                != f"metadata-{case.release_after_step}-{released.operation}"
+                self.delivery_overlap.resource_key != subject_key(case.subject)
+                or self.delivery_overlap.reconciler != case.subject["reconciler"]
+                or self.delivery_overlap.hold_phase != case.hold_phase
+                or self.delivery_overlap.release_phase != case.release_phase
             ):
                 raise ValueError(
                     "named metadata case placement does not match deliveryOverlap"

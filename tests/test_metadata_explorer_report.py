@@ -3,6 +3,12 @@
 import json
 
 
+def metadata(arguments: list[str]) -> int:
+    from sieve_tool.cli import main
+
+    return main(["metadata", *arguments])
+
+
 def test_public_report_distinguishes_two_placements_without_claiming_executions(
     tmp_path,
 ):
@@ -197,10 +203,9 @@ def test_campaign_report_pairs_controls_and_counts_only_selected_verified_placem
     tmp_path, case_evidence
 ):
     from sieve_tool.testing.metadata_cases import explore
-    from sieve_tool.testing.metadata_explorer import main
 
     frozen = tmp_path / "frozen"
-    assert main(["plan", "--max-cases", "2", "--output", str(frozen)]) == 0
+    assert metadata(["plan", "--max-cases", "2", "--output", str(frozen)]) == 0
     case = explore(max_cases=1)[0]
     fault = case_evidence(case, name="fault")
     control = case_evidence(case, mode="observe", name="control")
@@ -212,14 +217,14 @@ def test_campaign_report_pairs_controls_and_counts_only_selected_verified_placem
     ):
         args = [
             "report",
-            "--plan",
+            "--exploration",
             str(frozen / "exploration.json"),
             "--output",
             str(output),
         ]
         for path in paths:
             args += ["--case", str(path)]
-        assert main(args) == 0
+        assert metadata(args) == 0
         report = json.loads(output.read_text())
         assert report["counts"]["selected_cases"] == 2
         assert report["counts"]["attempted_executions"] == attempted
@@ -251,26 +256,27 @@ def test_observe_control_cannot_hide_an_injected_hold(case_evidence):
 def test_campaign_report_rejects_changed_manifest_counters_and_preserves_inputs(
     tmp_path,
 ):
-    from sieve_tool.testing.metadata_explorer import main
 
     frozen = tmp_path / "frozen"
-    main(["plan", "--max-cases", "1", "--output", str(frozen)])
+    metadata(["plan", "--max-cases", "1", "--output", str(frozen)])
     manifest = frozen / "exploration.json"
     value = json.loads(manifest.read_text())
     value["generated_cases"] = 999
     manifest.write_text(json.dumps(value))
     before = manifest.read_bytes()
-    with pytest.raises(SystemExit) as error:
-        main(
+    assert (
+        metadata(
             [
                 "report",
-                "--plan",
+                "--exploration",
                 str(manifest),
                 "--output",
                 str(tmp_path / "report.json"),
             ]
         )
-    assert error.value.code == 2 and manifest.read_bytes() == before
+        == 1
+    )
+    assert manifest.read_bytes() == before
     assert not (tmp_path / "report.json").exists()
 
 
@@ -278,10 +284,9 @@ def test_partial_failed_history_still_counts_as_a_declared_fault_attempt(
     tmp_path, case_evidence
 ):
     from sieve_tool.testing.metadata_cases import explore
-    from sieve_tool.testing.metadata_explorer import main
 
     frozen = tmp_path / "frozen"
-    main(["plan", "--max-cases", "1", "--output", str(frozen)])
+    metadata(["plan", "--max-cases", "1", "--output", str(frozen)])
     case = explore(max_cases=1)[0]
     directory = case_evidence(case)
     p = directory / "metadata-observations.json"
@@ -290,10 +295,10 @@ def test_partial_failed_history_still_counts_as_a_declared_fault_attempt(
     value["status"] = "overlap_failed"
     p.write_text(json.dumps(value))
     output = tmp_path / "report.json"
-    main(
+    metadata(
         [
             "report",
-            "--plan",
+            "--exploration",
             str(frozen / "exploration.json"),
             "--case",
             str(directory),
@@ -312,10 +317,9 @@ def test_physical_placement_is_retained_when_semantics_fail_and_later_reads_are_
     tmp_path, case_evidence
 ):
     from sieve_tool.testing.metadata_cases import explore
-    from sieve_tool.testing.metadata_explorer import main
 
     frozen = tmp_path / "frozen"
-    main(["plan", "--max-cases", "1", "--output", str(frozen)])
+    metadata(["plan", "--max-cases", "1", "--output", str(frozen)])
     case = explore(max_cases=1)[0]
     control = case_evidence(case, mode="observe", name="control")
     fault = case_evidence(case, name="fault")
@@ -339,10 +343,10 @@ def test_physical_placement_is_retained_when_semantics_fail_and_later_reads_are_
     (fault / "process-outcome.json").write_text('{"status":"failed","returncode":1}')
     (fault / "workload.log").write_text("metadata did not converge\n")
     output = tmp_path / "report.json"
-    main(
+    metadata(
         [
             "report",
-            "--plan",
+            "--exploration",
             str(frozen / "exploration.json"),
             "--case",
             str(control),

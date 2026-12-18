@@ -111,7 +111,7 @@ if sys.argv[1].startswith("write-denial-"):
 uv run --locked sieve vanilla -c PROFILE -w write-denial-catalog -r IMAGE_NAMESPACE
 uv run --locked sieve vanilla -c PROFILE -w write-denial-control-CASE -r IMAGE_NAMESPACE
 uv run --locked sieve vanilla -c PROFILE -w write-denial-CASE -r IMAGE_NAMESPACE
-uv run --locked sieve denial-report --results runs/vanilla
+uv run --locked sieve report --write-denial --results runs/vanilla
 ```
 
 `write-catalog.json` lists each object the operator wrote and the cases that

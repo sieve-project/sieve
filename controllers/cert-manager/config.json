@@ -145,5 +145,13 @@
             "write_trigger": "occurrence"
         }
     },
-    "container_name": "cert-manager-controller"
+    "container_name": "cert-manager-controller",
+    "metadata_subject": {
+        "kind": "Certificate",
+        "resource": "certificate",
+        "reconciler": "github.com/cert-manager/cert-manager/pkg/controller/certificates/issuing.(*controller).ProcessItem",
+        "template_path": [
+            "secretTemplate"
+        ]
+    }
 }

@@ -1,13 +1,13 @@
 """Freeze bounded history/placement cases; planning never launches workloads."""
 
-import argparse
 import hashlib
 import json
 from collections.abc import Sequence
 from pathlib import Path
 
+from sieve_tool.common.config import metadata_subjects
 from sieve_tool.plans import load_plan, write_plan
-from sieve_tool.testing.metadata_cases import OPERATORS, explore, validate_case_plan
+from sieve_tool.testing.metadata_cases import explore, validate_case_plan
 
 
 def report(manifest_path: Path, directories: Sequence[Path]) -> dict[str, object]:
@@ -151,41 +151,16 @@ def report(manifest_path: Path, directories: Sequence[Path]) -> dict[str, object
     }
 
 
-def main(arguments: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    plan = commands.add_parser("plan")
-    plan.add_argument("--operator", action="append", choices=OPERATORS)
-    plan.add_argument("--max-cases", type=int, default=16)
-    plan.add_argument("--output", type=Path, required=True)
-    review = commands.add_parser("report")
-    review.add_argument("--plan", type=Path, required=True)
-    review.add_argument("--case", type=Path, action="append", default=[])
-    review.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args(arguments)
-    if args.command == "report":
-        if args.output.exists() or args.output.is_symlink():
-            parser.error("report output already exists; choose a fresh output")
-        try:
-            result = report(args.plan, args.case)
-        except (ValueError, KeyError, TypeError, OSError) as error:
-            parser.error(str(error))
-        with args.output.open("x") as stream:
-            json.dump(result, stream, indent=2)
-            stream.write("\n")
-        return 0
-    try:
-        cases = explore(
-            operators=tuple(args.operator or OPERATORS), max_cases=args.max_cases
-        )
-    except ValueError as error:
-        parser.error(str(error))
-    if args.output.exists() or args.output.is_symlink():
-        parser.error("exploration output already exists; choose a fresh output")
-    args.output.mkdir(parents=True)
+def freeze(output: Path, operators: tuple[str, ...] | None, max_cases: int) -> None:
+    """Write control and fault plans for each selected case under a new directory."""
+    operators = operators or tuple(metadata_subjects())
+    cases = explore(operators=operators, max_cases=max_cases)
+    if output.exists() or output.is_symlink():
+        raise ValueError("exploration output already exists; choose a fresh output")
+    output.mkdir(parents=True)
     entries = []
     for case in cases:
-        directory = args.output / case.case_id
+        directory = output / case.case_id
         directory.mkdir(parents=True)
         (directory / "case.json").write_text(
             json.dumps(case.metadata_plan(), indent=2) + "\n"
@@ -204,9 +179,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
     manifest = {
         "schema_version": 1,
-        "maximum_cases": args.max_cases,
-        "operators": list(args.operator or OPERATORS),
-        "generated_cases": len(explore(operators=tuple(args.operator or OPERATORS))),
+        "maximum_cases": max_cases,
+        "operators": list(operators),
+        "generated_cases": len(explore(operators=operators)),
         "selected_cases": len(cases),
         "workers": 10,
         "automatic_retries": 0,
@@ -214,14 +189,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         "fault_attempts": 0,
         "cases": entries,
         "files": {
-            str(p.relative_to(args.output)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(args.output.rglob("*"))
+            str(p.relative_to(output)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(output.rglob("*"))
             if p.is_file()
         },
     }
-    (args.output / "exploration.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    (output / "exploration.json").write_text(json.dumps(manifest, indent=2) + "\n")

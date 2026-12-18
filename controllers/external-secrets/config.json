@@ -92,5 +92,15 @@
             "num_workers": 0,
             "write_trigger": "occurrence"
         }
+    },
+    "metadata_subject": {
+        "kind": "ExternalSecret",
+        "resource": "externalsecret",
+        "reconciler": "github.com/external-secrets/external-secrets/pkg/controllers/externalsecret.(*Reconciler).Reconcile",
+        "template_path": [
+            "target",
+            "template",
+            "metadata"
+        ]
     }
 }

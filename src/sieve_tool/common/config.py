@@ -3,6 +3,7 @@
 import json
 import os
 from dataclasses import field, fields
+from functools import cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal, NotRequired, TypedDict
@@ -97,6 +98,20 @@ class InstrumentedAPI(TypedDict):
     import_map: NotRequired[dict[str, str]]
 
 
+@with_config(ConfigDict(extra="forbid"))
+class MetadataSubject(TypedDict):
+    """The custom resource that metadata history workloads change.
+
+    ``template_path`` locates, inside the resource's spec, the metadata block
+    the controller copies onto its managed child.
+    """
+
+    kind: Nonempty
+    resource: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9.-]*$")]
+    reconciler: Nonempty
+    template_path: Annotated[list[Nonempty], Field(min_length=1)]
+
+
 @dataclass(config=ConfigDict(strict=True, extra="forbid"))
 class ControllerConfig:
     controller_name: Nonempty
@@ -125,12 +140,19 @@ class ControllerConfig:
     state_update_summary_checker_mask: dict[str, list[str]] = field(
         default_factory=dict
     )
+    metadata_subject: MetadataSubject | None = None
 
     def __post_init__(self) -> None:
         from sieve_tool.process import validate_timeouts
 
         for settings in self.test_setting.values():
             validate_timeouts(settings.get("process_timeouts", {}))
+        if (
+            self.metadata_subject is not None
+            and self.metadata_subject["reconciler"]
+            not in self.annotated_reconcile_functions.values()
+        ):
+            raise ValueError("metadata_subject reconciler must be annotated")
 
 
 def load_controller_config(controller_config_dir: str | Path) -> ControllerConfig:
@@ -148,3 +170,20 @@ def load_controller_config(controller_config_dir: str | Path) -> ControllerConfi
         return ControllerConfig(**data)
     except ValueError as error:
         raise ValueError(f"Invalid controller profile {source}: {error}") from error
+
+
+def metadata_subjects() -> dict[str, MetadataSubject]:
+    """Map each profile directory that declares a metadata subject to it."""
+    return _metadata_subjects(repository_root())
+
+
+@cache
+def _metadata_subjects(root: Path) -> dict[str, MetadataSubject]:
+    subjects = {}
+    for source in sorted(root.glob("controllers/*/config.json")):
+        if "metadata_subject" not in json.loads(source.read_text()):
+            continue
+        subject = load_controller_config(source.parent).metadata_subject
+        assert subject is not None
+        subjects[source.parent.name] = subject
+    return subjects

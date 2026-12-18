@@ -1,6 +1,5 @@
 """Report declared histories, executions, input observations and proven overlap."""
 
-import argparse
 import copy
 import hashlib
 import json
@@ -10,6 +9,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
+from sieve_tool.common.config import metadata_subjects
 from sieve_tool.fault_proofs import SemanticOutcome
 from sieve_tool.oracle.artifacts import read_artifact, read_outcome
 from sieve_tool.testing.child_repair import Resource
@@ -35,7 +35,7 @@ def _plan(path: Path) -> Resource:
     if (
         type(plan.get("schema_version")) is not int
         or plan["schema_version"] != 1
-        or plan.get("operator") not in ("external-secrets", "cert-manager")
+        or plan.get("operator") not in metadata_subjects()
         or plan.get("schedule") not in ("settled", "overlap")
         or plan.get("generated") != catalog
         or plan.get("selected") not in catalog
@@ -53,16 +53,13 @@ def _accepted(plan: Resource, observations: Resource) -> list[Resource]:
         raise ValueError("declared history was not fully accepted")
     responses = [r["response"] for r in rows]
     identity = responses[0]["metadata"]
-    expected_kind = {
-        "external-secrets": "ExternalSecret",
-        "cert-manager": "Certificate",
-    }[plan["operator"]]
+    subject = metadata_subjects()[plan["operator"]]
     versions = set()
     initial_spec = None
     for index, response in enumerate(responses):
         metadata = response["metadata"]
         if (
-            response.get("kind") != expected_kind
+            response.get("kind") != subject["kind"]
             or not isinstance(metadata.get("uid"), str)
             or not metadata["uid"]
             or any(metadata.get(k) != identity[k] for k in ("uid", "name", "namespace"))
@@ -84,11 +81,9 @@ def _accepted(plan: Resource, observations: Resource) -> list[Resource]:
         ):
             raise ValueError("accepted phase does not match history")
         spec = copy.deepcopy(response["spec"])
-        managed = (
-            spec["target"]["template"]["metadata"]
-            if plan["operator"] == "external-secrets"
-            else spec["secretTemplate"]
-        )
+        managed = spec
+        for key in subject["template_path"]:
+            managed = managed[key]
         channel = plan["selected"]["channel"]
         expected = steps[index - 1]["value"] if index else None
         if (
@@ -329,21 +324,3 @@ def summarize(directories: Sequence[Path]) -> Resource:
         },
         "cases": cases,
     }
-
-
-def main(arguments: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", type=Path, action="append", required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args(arguments)
-    if args.output.exists() or args.output.is_symlink():
-        parser.error("report output already exists; choose a fresh output")
-    report = summarize(args.case)
-    with args.output.open("x") as stream:
-        json.dump(report, stream, indent=2)
-        stream.write("\n")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -5,25 +5,24 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
+from sieve_tool.common.config import MetadataSubject, metadata_subjects
 from sieve_tool.plans import DeliveryOverlap, FaultPlan
 from sieve_tool.testing.sequences import MetadataHistory, MetadataStep
 
-OPERATORS = ("external-secrets", "cert-manager")
 CHANNELS: tuple[Literal["labels", "annotations"], ...] = ("labels", "annotations")
 HISTORIES: tuple[Literal["remove-readd", "restore-value"], ...] = (
     "remove-readd",
     "restore-value",
 )
-SCOPES = {
-    "external-secrets": (
-        "externalsecret",
-        "github.com/external-secrets/external-secrets/pkg/controllers/externalsecret.(*Reconciler).Reconcile",
-    ),
-    "cert-manager": (
-        "certificate",
-        "github.com/cert-manager/cert-manager/pkg/controller/certificates/issuing.(*controller).ProcessItem",
-    ),
-}
+SUBJECT_NAME = "sieve-metadata-subject"
+
+
+def subject_key(subject: MetadataSubject) -> str:
+    return f"{subject['resource']}/default/{SUBJECT_NAME}"
+
+
+def phase(step: int, operation: str) -> str:
+    return f"metadata-{step}-{operation}"
 
 
 @dataclass(frozen=True)
@@ -35,7 +34,7 @@ class MetadataCase:
 
     def __post_init__(self) -> None:
         if (
-            self.operator not in OPERATORS
+            self.operator not in metadata_subjects()
             or self.channel not in CHANNELS
             or self.history_name not in HISTORIES
             or type(self.hold_after_step) is not int
@@ -98,9 +97,22 @@ class MetadataCase:
             "settle_seconds": 15,
         }
 
+    @property
+    def subject(self) -> MetadataSubject:
+        return metadata_subjects()[self.operator]
+
+    @property
+    def hold_phase(self) -> str:
+        step = self.hold_after_step
+        return phase(step, self.history.steps[step - 1].operation)
+
+    @property
+    def release_phase(self) -> str:
+        step = self.release_after_step
+        return phase(step, self.history.steps[step - 1].operation)
+
     def plan(self, mode: Literal["observe", "hold"]) -> FaultPlan:
-        kind, reconciler = SCOPES[self.operator]
-        key = kind + "/default/sieve-metadata-subject"
+        key = subject_key(self.subject)
         return FaultPlan(
             workload=self.workload,
             actions=[],
@@ -108,23 +120,27 @@ class MetadataCase:
             delivery_overlap=DeliveryOverlap(
                 mode=mode,
                 resource_key=key,
-                reconciler=reconciler,
-                hold_phase=f"metadata-{self.hold_after_step}-{self.history.steps[self.hold_after_step - 1].operation}",
-                release_phase=f"metadata-{self.release_after_step}-{self.history.steps[self.release_after_step - 1].operation}",
+                reconciler=self.subject["reconciler"],
+                hold_phase=self.hold_phase,
+                release_phase=self.release_phase,
                 timeout_seconds=20,
             ),
         )
 
 
 def explore(
-    *, operators: tuple[str, ...] = OPERATORS, max_cases: int = 16
+    *, operators: tuple[str, ...] | None = None, max_cases: int = 16
 ) -> list[MetadataCase]:
+    """Enumerate cases for the given profiles, or every profile with a subject."""
+    supported = metadata_subjects()
+    if operators is None:
+        operators = tuple(supported)
     if type(max_cases) is not int or not 1 <= max_cases <= 16:
         raise ValueError("metadata exploration limit requires 1–16 cases")
     if (
         not operators
         or len(set(operators)) != len(operators)
-        or any(op not in OPERATORS for op in operators)
+        or any(op not in supported for op in operators)
     ):
         raise ValueError("select unique supported operators")
     return [

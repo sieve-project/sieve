@@ -1,9 +1,7 @@
 """Prove update-delivery overlap from one ordered, identity-bearing Sieve trace."""
 
-import argparse
 import hashlib
 import json
-from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -185,23 +183,16 @@ def delivery_overlap(path: Path, *, accepted: list[Resource]) -> OverlapCoverage
     )
 
 
-def main(arguments: Sequence[str] | None = None) -> int:
+def review(trace: Path, observations: Path) -> dict[str, object]:
     """Review a complete collected trace; this does not certify application health."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("trace", type=Path)
-    parser.add_argument("--observations", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args(arguments)
-    if args.output.exists() or args.output.is_symlink():
-        parser.error("coverage output already exists; choose a fresh output")
+    report: dict[str, object]
     try:
-        observations = json.loads(args.observations.read_text())
         accepted = [
             row["response"]
-            for row in observations["accepted"]
+            for row in json.loads(observations.read_text())["accepted"]
             if row["role"] == "subject"
         ]
-        coverage = delivery_overlap(args.trace, accepted=accepted)
+        coverage = delivery_overlap(trace, accepted=accepted)
         report = {"schema_version": 1, **asdict(coverage)}
     except (ValueError, KeyError, TypeError, OSError) as error:
         report = {
@@ -213,14 +204,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         }
     report["evidence_sha256"] = {
         p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in (args.trace, args.observations)
+        for p in (trace, observations)
         if p.is_file()
     }
-    with args.output.open("x") as stream:
-        json.dump(report, stream, indent=2)
-        stream.write("\n")
-    return 0 if report["verified"] else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    return report

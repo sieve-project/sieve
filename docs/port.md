@@ -71,6 +71,31 @@ As an example, imagine that if the last command in the workload deletes the cust
 
 Of course, if a bug gets triggered and prevents the controller's action forever, it is not a false alarm bug an exciting true alarm. The `wait_for_pod_status` has a default timeout (i.e., 10min) which should be more than enough for most controller actions. If the timeout is reached, Sieve will report it as an alarm.
 
+### Metadata history workloads (optional)
+A controller that copies labels or annotations from a custom resource onto a
+child object can opt into the bounded metadata history cases. Declare the
+custom resource in `config.json`:
+
+```json
+"metadata_subject": {
+    "kind": "Certificate",
+    "resource": "certificate",
+    "reconciler": "github.com/cert-manager/cert-manager/pkg/controller/certificates/issuing.(*controller).ProcessItem",
+    "template_path": ["secretTemplate"]
+}
+```
+
+- `kind`: the custom resource kind.
+- `resource`: the lower-case resource name used in Sieve resource keys.
+- `reconciler`: the reconcile function that handles it; it must also be listed
+  in `annotated_reconcile_functions`.
+- `template_path`: where, inside the resource's `spec`, the metadata copied to
+  the child is declared.
+
+`sieve metadata plan` then freezes control and fault plans for every declared
+subject, and `sieve metadata report`, `summary` and `coverage` review the
+executed cases.
+
 Now you are all set. To test your controllers, just build the images:
 ```
 uv run --locked sieve build -m all

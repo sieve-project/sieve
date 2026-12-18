@@ -246,7 +246,7 @@ def test_denial_report_command_prints_a_table(tmp_path, capsys):
         json.dumps({"caseId": "x", "control": False, "verdict": "weak_finding"})
     )
 
-    assert main(["denial-report", "--results", str(tmp_path)]) == 0
+    assert main(["report", "--write-denial", "--results", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "weak_finding" in out and "caseId" in out
     assert out.splitlines()[0].startswith("run ")

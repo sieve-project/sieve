@@ -29,9 +29,10 @@ def test_explorer_covers_return_histories_and_both_adjacent_placements_for_both_
                     assert [
                         (s.operation, s.value) for s in case.history.steps
                     ] == expected
+    # Profiles are enumerated in directory order.
     assert [c.operator for c in explore(max_cases=2)] == [
-        "external-secrets",
         "cert-manager",
+        "external-secrets",
     ]
 
 
@@ -109,7 +110,8 @@ def test_planner_cli_freezes_a_bounded_deterministic_campaign_without_executing(
             [
                 sys.executable,
                 "-m",
-                "sieve_tool.testing.metadata_explorer",
+                "sieve_tool",
+                "metadata",
                 "plan",
                 "--max-cases",
                 "3",
@@ -139,14 +141,15 @@ def test_planner_cli_freezes_a_bounded_deterministic_campaign_without_executing(
         [
             sys.executable,
             "-m",
-            "sieve_tool.testing.metadata_explorer",
+            "sieve_tool",
+            "metadata",
             "plan",
             "--output",
             str(outputs[0]),
         ],
         capture_output=True,
     )
-    assert result.returncode == 2 and contents(outputs[0]) == before
+    assert result.returncode == 1 and contents(outputs[0]) == before
 
 
 def test_named_cases_have_existing_operator_runtime_settings():
@@ -197,3 +200,28 @@ def test_public_case_cannot_escape_supported_bounds(field, value):
     values[field] = value
     with pytest.raises(ValueError):
         MetadataCase(**values)
+
+
+def test_profiles_declare_their_metadata_subjects():
+    from sieve_tool.common.config import metadata_subjects
+
+    subjects = metadata_subjects()
+    assert {name: s["resource"] for name, s in subjects.items()} == {
+        "cert-manager": "certificate",
+        "external-secrets": "externalsecret",
+    }
+
+
+def test_metadata_subject_reconciler_must_be_annotated(tmp_path):
+    import json
+    import shutil
+
+    from sieve_tool.common.config import load_controller_config
+
+    profile = tmp_path / "cert-manager"
+    shutil.copytree("controllers/cert-manager", profile)
+    config = json.loads((profile / "config.json").read_text())
+    config["metadata_subject"]["reconciler"] = "example.com/not.(*annotated).Reconcile"
+    (profile / "config.json").write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="reconciler must be annotated"):
+        load_controller_config(profile)

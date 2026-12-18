@@ -312,7 +312,9 @@ def test_failures_clean_only_owned_aliases_and_keep_cached_images(
     path = tmp_path / "images.json"
     save_json(path, manifest.model_dump(mode="json"))
     monkeypatch.setattr(runner, "_source", lambda *args: SOURCE)
-    monkeypatch.setattr(runner, "build_inputs", lambda root: manifest.build_inputs)
+    monkeypatch.setattr(
+        runner, "build_inputs", lambda root, controller: manifest.build_inputs
+    )
     monkeypatch.setattr(runner, "verify_revision", lambda *args: SOURCE)
     tags = dict(manifest.images)
     tags["unrelated:latest"] = "sha256:" + "f" * 64
@@ -378,8 +380,8 @@ def test_failures_clean_only_owned_aliases_and_keep_cached_images(
 
 def test_build_fingerprint_is_deterministic_and_excludes_runtime_results(tmp_path):
     with execution(log_dir=tmp_path / "commands"):
-        first = build_inputs(ROOT)
-        second = build_inputs(ROOT)
+        first = build_inputs(ROOT, SUITE.controller)
+        second = build_inputs(ROOT, SUITE.controller)
     assert first == second and "go/client/common.go" in first
     assert not any(name.startswith(("runs/", ".cache/")) for name in first)
 
@@ -427,7 +429,9 @@ def test_stale_image_inputs_fail_before_docker_or_experiment(tmp_path, monkeypat
     save_json(path, manifest.model_dump(mode="json"))
     monkeypatch.setattr(runner, "_source", lambda *args: SOURCE)
     monkeypatch.setattr(
-        runner, "build_inputs", lambda root: {"go/client/common.go": "0" * 64}
+        runner,
+        "build_inputs",
+        lambda root, controller: {"go/client/common.go": "0" * 64},
     )
 
     def unexpected(*args, **kwargs):

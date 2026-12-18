@@ -6,6 +6,12 @@ import json
 import pytest
 
 
+def metadata_coverage(arguments: list[str]) -> int:
+    from sieve_tool.cli import main
+
+    return main(["metadata", "coverage", *arguments])
+
+
 @pytest.fixture
 def overlap_trace(tmp_path):
     old = {
@@ -110,7 +116,6 @@ def test_recreated_parent_cannot_supply_overlap_for_one_identity_history(overlap
 def test_coverage_cli_writes_a_hash_bound_separate_verdict_and_preserves_inputs(
     overlap_trace, tmp_path
 ):
-    from sieve_tool.testing.sequence_coverage import main
 
     path, _, accepted = overlap_trace
     observations = tmp_path / "metadata-observations.json"
@@ -122,16 +127,21 @@ def test_coverage_cli_writes_a_hash_bound_separate_verdict_and_preserves_inputs(
     before = {p.name: p.read_bytes() for p in (path, observations)}
     output = tmp_path / "coverage.json"
     assert (
-        main([str(path), "--observations", str(observations), "--output", str(output)])
+        metadata_coverage(
+            [str(path), "--observations", str(observations), "--output", str(output)]
+        )
         == 0
     )
     report = json.loads(output.read_text())
     assert report["verified"] is True
     assert set(report["evidence_sha256"]) == {"trace.log", "metadata-observations.json"}
     assert before == {p.name: p.read_bytes() for p in (path, observations)}
-    with pytest.raises(SystemExit) as error:
-        main([str(path), "--observations", str(observations), "--output", str(output)])
-    assert error.value.code == 2
+    assert (
+        metadata_coverage(
+            [str(path), "--observations", str(observations), "--output", str(output)]
+        )
+        == 1
+    )
 
 
 @pytest.mark.parametrize(
