@@ -1,5 +1,9 @@
 package rest
 
+import "net/http"
+
+type RESTClient struct{ Client *http.Client }
+
 type Result struct {
 	value interface{}
 	err   error
@@ -9,6 +13,7 @@ func (r Result) Get() (interface{}, error) { return r.value, r.err }
 func (r Result) Error() error              { return r.err }
 
 type Request struct {
+	c                                                                         *RESTClient
 	verb, pathPrefix, subpath, namespace, resource, resourceName, subresource string
 	namespaceSet                                                              bool
 	payload                                                                   interface{}

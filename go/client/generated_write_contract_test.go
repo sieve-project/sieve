@@ -41,7 +41,7 @@ func TestGeneratedNameWritesReachCoordinatorOnlyWithExplicitPattern(t *testing.T
 			want            bool
 		}{{"default", "example-abc", enabled}, {"other", "example-abc", false}, {"default", "different-abc", false}, {"default", "example-def", enabled}} {
 			object := &testObject{Object: map[string]interface{}{"kind": "Secret", "metadata": map[string]interface{}{"namespace": item.namespace, "name": item.name}}}
-			NotifyTestAfterRestCall(1, "POST", "", "", item.namespace, true, "secrets", "", "", object, nil, nil)
+			NotifyTestAfterRestCall(1, "POST", "", "", item.namespace, true, "secret", "", "", object, nil, nil)
 			select {
 			case got := <-handler.received:
 				if !item.want || got != "secret/"+item.namespace+"/"+item.name {
